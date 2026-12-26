@@ -1,10 +1,16 @@
 rootProject.name = 'library-management'
 
-include 'libs:common-observability'
-include 'services:api-gateway'
-include 'services:catalog-service'
-include 'services:member-service'
-include 'services:circulation-service'
-include 'services:inventory-service'
-include 'services:fine-service'
-include 'services:notification-service'
+def includeIfExists = { String projectPath ->
+    if (file(projectPath.replace(':', '/')).isDirectory()) {
+        include projectPath
+    }
+}
+
+includeIfExists 'libs:common-observability'
+includeIfExists 'services:api-gateway'
+includeIfExists 'services:catalog-service'
+includeIfExists 'services:member-service'
+includeIfExists 'services:circulation-service'
+includeIfExists 'services:inventory-service'
+includeIfExists 'services:fine-service'
+includeIfExists 'services:notification-service'

@@ -1,0 +1,37 @@
+services:
+  api-gateway:
+    build:
+      context: ../..
+      dockerfile: services/api-gateway/Dockerfile
+    ports:
+      - "8080:8080"
+
+  catalog-service:
+    build:
+      context: ../..
+      dockerfile: services/catalog-service/Dockerfile
+
+  member-service:
+    build:
+      context: ../..
+      dockerfile: services/member-service/Dockerfile
+
+  circulation-service:
+    build:
+      context: ../..
+      dockerfile: services/circulation-service/Dockerfile
+
+  inventory-service:
+    build:
+      context: ../..
+      dockerfile: services/inventory-service/Dockerfile
+
+  fine-service:
+    build:
+      context: ../..
+      dockerfile: services/fine-service/Dockerfile
+
+  notification-service:
+    build:
+      context: ../..
+      dockerfile: services/notification-service/Dockerfile

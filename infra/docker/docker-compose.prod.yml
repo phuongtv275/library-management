@@ -1,0 +1,23 @@
+services:
+  api-gateway:
+    image: ghcr.io/${GHCR_OWNER:-phuongtv275}/library-api-gateway:${IMAGE_TAG:?IMAGE_TAG is required}
+    ports:
+      - "127.0.0.1:8080:8080"
+
+  catalog-service:
+    image: ghcr.io/${GHCR_OWNER:-phuongtv275}/library-catalog-service:${IMAGE_TAG:?IMAGE_TAG is required}
+
+  member-service:
+    image: ghcr.io/${GHCR_OWNER:-phuongtv275}/library-member-service:${IMAGE_TAG:?IMAGE_TAG is required}
+
+  circulation-service:
+    image: ghcr.io/${GHCR_OWNER:-phuongtv275}/library-circulation-service:${IMAGE_TAG:?IMAGE_TAG is required}
+
+  inventory-service:
+    image: ghcr.io/${GHCR_OWNER:-phuongtv275}/library-inventory-service:${IMAGE_TAG:?IMAGE_TAG is required}
+
+  fine-service:
+    image: ghcr.io/${GHCR_OWNER:-phuongtv275}/library-fine-service:${IMAGE_TAG:?IMAGE_TAG is required}
+
+  notification-service:
+    image: ghcr.io/${GHCR_OWNER:-phuongtv275}/library-notification-service:${IMAGE_TAG:?IMAGE_TAG is required}
