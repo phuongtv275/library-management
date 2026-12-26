@@ -6,21 +6,21 @@ Tài liệu này quy định thống nhất cách tổ chức nhánh Git, quy ư
 
 ## 1. Cách Tổ chức Git & Chiến lược Phân nhánh
 
-Dự án sử dụng mô hình **Monorepo** kết hợp chiến lược phân nhánh **Environment-Based Gitflow tinh gọn** gồm 2 nhánh dài hạn (`main`, `dev`) và các nhánh ngắn hạn theo tác vụ (`feature/*`, `fix/*`, `ops/*`, `hotfix/*`).
+Dự án sử dụng mô hình **Monorepo** kết hợp chiến lược phân nhánh **Environment-Based Gitflow tinh gọn** gồm 2 nhánh dài hạn (`main`, `develop`) và các nhánh ngắn hạn theo tác vụ (`feature/*`, `fix/*`, `ops/*`, `hotfix/*`).
 
 ### 1.1. Sơ đồ Luồng Phân nhánh
 
 ```mermaid
 flowchart LR
     subgraph DevFlow["Luồng phát triển hằng ngày"]
-        DEV1["dev (Integration)"] -->|"Tách nhánh"| FEAT["feature/circulation/loan-api"]
+        DEV1["develop (Integration)"] -->|"Tách nhánh"| FEAT["feature/circulation/loan-api"]
         DEV1 -->|"Tách nhánh"| OPS["ops/ci-trivy-scan"]
-        FEAT -->|"PR + CI Pass + Review (Squash Merge)"| DEV2["dev (Đã tích hợp)"]
-        OPS -->|"PR + CI Pass + Review (Squash Merge)"| DEV2
+        FEAT -->|"PR + CI Pass + Self-Review (Squash Merge)"| DEV2["develop (Đã tích hợp)"]
+        OPS -->|"PR + CI Pass + Self-Review (Squash Merge)"| DEV2
     end
 
     subgraph ProdFlow["Luồng phát hành Production"]
-        DEV2 -->|"Release PR + Full CI + Review (Merge Commit)"| MAIN["main (Production)"]
+        DEV2 -->|"Release PR + Full CI + Self-Review (Merge Commit)"| MAIN["main (Production)"]
         MAIN -->|"Auto CD"| GHCR["GHCR (sha-7chars) -> Linux Server"]
     end
 
@@ -35,24 +35,24 @@ flowchart LR
 
 | Loại nhánh | Tách từ | Merge vào | Vòng đời | Mục đích & Kích hoạt CI/CD |
 | :--- | :--- | :--- | :--- | :--- |
-| `main` | Khởi tạo | Không xóa | Dài hạn | **Production**: Chỉ chứa mã nguồn đã kiểm thử ổn định. Mọi merge vào `main` tự động chạy **CD Deploy lên Linux Server** |
-| `dev` | `main` | `main` (qua Release PR) | Dài hạn | **Development / Integration**: Nhánh gom code chung của team dev; chạy CI kiểm thử tích hợp và có thể push image `dev-<sha>` lên GHCR |
-| `feature/<scope>/<mo-ta>` | `dev` | `dev` | Ngắn hạn (xóa sau merge) | Phát triển tính năng mới (ví dụ: `feature/circulation/loan-idempotency`) |
-| `fix/<scope>/<mo-ta>` | `dev` | `dev` | Ngắn hạn (xóa sau merge) | Sửa lỗi phát hiện trong quá trình phát triển trên `dev` (ví dụ: `fix/fine/overdue-calc`) |
-| `ops/<mo-ta>` | `dev` | `dev` | Ngắn hạn (xóa sau merge) | Thay đổi hạ tầng DevOps: Dockerfile, Compose, GitHub Actions, Prometheus, Grafana, EFK |
-| `hotfix/<mo-ta>` | `main` | `main` và `dev` | Ngắn hạn (xóa sau merge) | Sửa lỗi nghiêm trọng trên Production cần phát hành gấp; sau khi merge `main` phải back-merge ngay về `dev` |
+| `main` | Khởi tạo | Không xóa | Dài hạn | **Production**: Chỉ chứa mã nguồn đã kiểm thử ổn định. Hiện tại chỉ chạy CI khi merge `main` (chưa kích hoạt CD Production) |
+| `develop` | `main` | `main` (qua Release PR) | Dài hạn | **Development / Staging Integration**: Nhánh tích hợp chính; mọi merge vào `develop` sau khi CI pass tự động chạy **CD Deploy lên Staging VPS** với tag bất biến `sha-<7chars>` |
+| `feature/<scope>/<mo-ta>` | `develop` | `develop` | Ngắn hạn (xóa sau merge) | Phát triển tính năng mới (ví dụ: `feature/circulation/loan-idempotency`) |
+| `fix/<scope>/<mo-ta>` | `develop` | `develop` | Ngắn hạn (xóa sau merge) | Sửa lỗi phát hiện trong quá trình phát triển trên `develop` (ví dụ: `fix/fine/overdue-calc`) |
+| `ops/<mo-ta>` | `develop` | `develop` | Ngắn hạn (xóa sau merge) | Thay đổi hạ tầng DevOps: Dockerfile, Compose, GitHub Actions, Prometheus, Grafana, EFK |
+| `hotfix/<mo-ta>` | `main` | `main` và `develop` | Ngắn hạn (xóa sau merge) | Sửa lỗi nghiêm trọng trên Production cần phát hành gấp; sau khi merge `main` phải back-merge ngay về `develop` |
 
 ### 1.3. Cấu hình Branch Protection Rules (Bắt buộc trên GitHub)
 
-Áp dụng cho cả hai nhánh `main` và `dev` trong **Settings → Branches → Branch protection rules**:
+Áp dụng cho cả hai nhánh `main` và `develop` trong **Settings → Branches → Branch protection rules**:
 
 * **Cấm push trực tiếp**: Bật `Require a pull request before merging` (kể cả với Admin nếu muốn chứng minh kỷ luật tuyệt đối).
-* **Bắt buộc Code Review**: Tối thiểu `1` approval; bật `Dismiss stale pull request approvals when new commits are pushed` và `Require review from Code Owners`.
-* **Bắt buộc CI Pass**: Bật `Require status checks to pass before merging` và chọn bắt buộc job `build-test-scan` (bao gồm Checkstyle, Unit/Integration Test và Trivy Scan).
-* **Cấm phá lịch sử**: Không cho phép `force push` và không cho phép xóa nhánh `main`/`dev`.
+* **Self-Review (Solo Dev)**: Không yêu cầu reviewer bên ngoài approve (đặt `Required approvals = 0` trong Branch Protection vì GitHub không cho phép tác giả tự bấm Approve PR của chính mình; tắt `Require review from Code Owners`). Tác giả tự review diff và xác nhận checklist trước khi merge.
+* **Bắt buộc CI Pass**: Bật `Require status checks to pass before merging` và chọn bắt buộc job tổng **`ci-gate`** (gom kết quả `build-test-scan`, Checkstyle, Unit/Integration Test, Trivy Scan và kiểm tra cú pháp `infra/` để tránh kẹt PR khi `dorny/paths-filter` skip matrix).
+* **Cấm phá lịch sử**: Không cho phép `force push` và không cho phép xóa nhánh `main`/`develop`.
 * **Quy tắc Merge**:
-  * Merge `feature/*`, `fix/*`, `ops/*` vào `dev`: Dùng **Squash and Merge** để mỗi PR gọn thành 1 commit sạch trên `dev`.
-  * Merge `dev` vào `main`: Dùng **Create a merge commit** để giữ rõ lịch sử phân kỳ và mốc phát hành giữa `dev` và `main`.
+  * Merge `feature/*`, `fix/*`, `ops/*` vào `develop`: Dùng **Squash and Merge** để mỗi PR gọn thành 1 commit sạch trên `develop`.
+  * Merge `develop` vào `main`: Dùng **Create a merge commit** để giữ rõ lịch sử phân kỳ và mốc phát hành giữa `develop` và `main`.
 
 ---
 
@@ -103,7 +103,7 @@ Mọi commit và tiêu đề PR bắt buộc tuân theo chuẩn **Conventional C
 
 ### 2.3. Quy ước Pull Request (PR) & Code Review
 
-* **Tiêu đề PR**: Phải đúng định dạng Conventional Commits (vì khi Squash Merge vào `dev`, GitHub sẽ dùng chính tiêu đề PR làm commit message).
+* **Tiêu đề PR**: Phải đúng định dạng Conventional Commits (vì khi Squash Merge vào `develop`, GitHub sẽ dùng chính tiêu đề PR làm commit message).
 * **Quy mô PR**: Giữ PR nhỏ gọn, chỉ giải quyết 1 mục tiêu duy nhất (khuyến nghị `< 400` dòng code logic, tách riêng PR hạ tầng `ops/*` với PR tính năng `feature/*`).
 * **Mẫu mô tả PR chuẩn (`.github/PULL_REQUEST_TEMPLATE.md`)**:
 
@@ -128,7 +128,7 @@ Mọi commit và tiêu đề PR bắt buộc tuân theo chuẩn **Conventional C
 - [ ] Đã cập nhật tài liệu (`docs/` hoặc `.env.example`) nếu có thay đổi cấu hình
 ```
 
-* **Trách nhiệm Reviewer**: Kiểm tra logic nghiệp vụ (đặc biệt locking chống cấp trùng bản sao, idempotency tính phạt), xác nhận CI xanh hoàn toàn và đảm bảo không có secret/hardcode trong diff trước khi bấm **Approve**.
+* **Trách nhiệm Self-Review (Solo Dev)**: Tự kiểm tra lại diff và logic nghiệp vụ (đặc biệt locking chống cấp trùng bản sao, idempotency tính phạt), xác nhận CI xanh hoàn toàn và đảm bảo không có secret/hardcode trong diff trước khi bấm **Merge**.
 
 ### 2.4. Quy ước Tag & Đánh phiên bản (Versioning)
 
@@ -143,10 +143,10 @@ Mọi commit và tiêu đề PR bắt buộc tuân theo chuẩn **Conventional C
 
 | Sự kiện Git | Workflow chạy | Mục tiêu chính | Có Push GHCR? | Có Deploy Server? |
 | :--- | :--- | :--- | :--- | :--- |
-| Mở / cập nhật PR vào `dev` | `ci.yml` | Build, Checkstyle, Test, Upload Report, Docker Build local, Trivy Scan | Không | Không |
-| Merge vào `dev` | `ci.yml` (+ optional dev tag) | Kiểm chứng tích hợp trên nhánh `dev`; tùy chọn đẩy `dev-<sha>` lên GHCR | Tùy chọn (`dev-<sha>`) | Không (hoặc môi trường staging nếu có) |
-| Mở PR từ `dev` (hoặc `hotfix/*`) vào `main` | `ci.yml` | Chạy đầy đủ kiểm tra chất lượng, test và bảo mật cho toàn bộ service thay đổi | Không | Không |
-| Merge vào `main` | `ci.yml` → `cd-deploy.yml` | Build & Push immutable `sha-<7chars>` lên GHCR, SSH Deploy lên Linux Server, Smoke Test & Auto-Rollback | **Có** (`sha-<7chars>`) | **Có** (Production Linux Server) |
+| Mở / cập nhật PR vào `develop` | `ci.yml` | Build, Checkstyle, Test, Upload Report, Docker Build local, Trivy Scan, `ci-gate` | Không | Không |
+| Merge vào `develop` | `ci.yml` → `cd-deploy.yml` | Build & Push immutable `sha-<7chars>` lên GHCR, SSH Deploy lên Staging VPS, Smoke Test & Auto-Rollback | **Có** (`sha-<7chars>`) | **Có** (Staging VPS) |
+| Mở PR từ `develop` (hoặc `hotfix/*`) vào `main` | `ci.yml` | Chạy đầy đủ kiểm tra chất lượng, test và bảo mật cho toàn bộ service thay đổi | Không | Không |
+| Merge vào `main` | `ci.yml` | Kiểm chứng ổn định trên nhánh `main` (chưa kích hoạt CD Production ở giai đoạn hiện tại) | Không | Không |
 | Chạy thủ công `workflow_dispatch` | `rollback.yml` | Rollback Linux Server về một `target_tag` ổn định bất kỳ trên GHCR | Không | **Có** (Rollback) |
 
 ### 3.2. Sơ đồ Các Step CI & CD End-to-End
@@ -185,7 +185,7 @@ flowchart TD
 3. **Step 3 — Code Quality Check & Compile**:
    * Chạy `checkstyleMain` và `checkstyleTest` dựa trên `config/checkstyle/checkstyle.xml` để đảm bảo chuẩn code thống nhất toàn team.
 4. **Step 4 — Automated Testing (Unit & Integration)**:
-   * Chạy `./gradlew :services:<svc>:check --no-daemon`: thực thi đồng thời Unit Test (JUnit 5 + Mockito) và Integration Test (Testcontainers khởi tạo PostgreSQL/RabbitMQ thật).
+   * Chạy `./gradlew :services:<svc>:check --no-daemon`: thực thi đồng thời Unit Test (JUnit 5 + Mockito) và Integration Test (Testcontainers khởi tạo PostgreSQL/Apache Kafka thật).
    * Nếu bất kỳ test nào thất bại (như trong Kịch bản Demo 1), pipeline lập tức dừng và khóa nút Merge PR.
 5. **Step 5 — Lưu trữ Test & Coverage Artifacts**:
    * Dùng `actions/upload-artifact@v4` với điều kiện `if: always()` để lưu `build/reports/tests/` và `build/reports/jacoco/` phục vụ kiểm tra lỗi và minh chứng chấm điểm.
@@ -224,9 +224,9 @@ CD chỉ kích hoạt khi nhánh `main` đã vượt qua toàn bộ 7 bước CI
 ## 4. Quy trình Thao tác Git Hằng ngày cho Thành viên Team
 
 ```bash
-# 1. Cập nhật nhánh dev mới nhất trước khi bắt đầu task
-git checkout dev
-git pull origin dev
+# 1. Cập nhật nhánh develop mới nhất trước khi bắt đầu task
+git checkout develop
+git pull origin develop
 
 # 2. Tạo nhánh làm việc đúng convention
 git checkout -b feature/circulation/loan-idempotency
@@ -238,8 +238,8 @@ git checkout -b feature/circulation/loan-idempotency
 git add .
 git commit -m "feat(circulation): enforce Idempotency-Key on loan creation"
 
-# 5. Đẩy nhánh lên GitHub và mở Pull Request vào nhánh dev
+# 5. Đẩy nhánh lên GitHub và mở Pull Request vào nhánh develop
 git push -u origin feature/circulation/loan-idempotency
 ```
 
-Sau khi PR vào `dev` được **CI pass** và **Approve**, bấm **Squash and Merge** và xóa nhánh `feature/*`. Khi nhóm sẵn sàng phát hành lên Linux Server, tạo một **Release PR từ `dev` → `main`**, chờ full CI pass + review, rồi bấm **Merge Commit** để CD tự động triển khai.
+Sau khi PR vào `develop` được **CI pass** và đã hoàn tất **Self-Review**, bấm **Squash and Merge** và xóa nhánh `feature/*` — CD sẽ tự động triển khai bản mới lên **Staging VPS**. Khi sẵn sàng đóng mốc phát hành, tạo một **Release PR từ `develop` → `main`**, chờ full CI pass + self-review, rồi bấm **Merge Commit** (hiện tại `main` chỉ chạy CI, chưa tự động deploy Production).

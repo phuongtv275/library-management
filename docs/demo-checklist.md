@@ -3,14 +3,14 @@
 Dùng checklist này để diễn tập và chuẩn bị minh chứng trước buổi bảo vệ.
 
 - [ ] **Kịch bản 1 — CI chặn lỗi test**
-  - Tạo nhánh `feature/demo-ci-gate`, cố ý sửa sai assert trong `services/fine-service/src/test/java/com/library/fine/service/FineCalculatorTest.java`.
-  - Mở PR vào `main`, xác nhận workflow `CI - Build, Test & Security Scan` báo đỏ, chặn nút Merge và tải được test report artifact.
-  - Sửa lại assert đúng → push → CI xanh → Merge.
+  - Tạo nhánh `feature/demo-ci-gate`, cố ý sửa sai assert trong một unit test (ví dụ `services/catalog-service/src/test/java/org/example/catalogservice/api/BookStubControllerTest.java` hoặc test nghiệp vụ tương ứng).
+  - Mở PR vào `develop`, xác nhận workflow `CI - Build, Test & Security Scan` (`ci-gate`) báo đỏ, chặn nút Merge và tải được test report artifact.
+  - Sửa lại assert đúng → push → CI xanh → Merge vào `develop`.
 
-- [ ] **Kịch bản 2 — CD push GHCR & Deploy tự động**
-  - Sau khi PR merge vào `main`, theo dõi workflow `CD - Push GHCR & Deploy to Linux Server`.
+- [ ] **Kịch bản 2 — CD push GHCR & Deploy tự động lên Staging VPS**
+  - Sau khi PR merge vào `develop`, theo dõi workflow `CD - Push GHCR & Deploy to Staging`.
   - Xác nhận image tag bất biến `sha-<7chars>` xuất hiện trên GHCR.
-  - Xác nhận `deploy.sh` SSH triển khai thành công và `smoke-test.sh` báo `PASS`.
+  - Xác nhận `deploy.sh` SSH triển khai thành công lên Staging VPS và `smoke-test.sh` báo `PASS`.
 
 - [ ] **Kịch bản 3 — Quan sát Metrics thực trên Grafana**
   - Chạy bộ `tests/postman/library-e2e.postman_collection.json` (50–100 request).
