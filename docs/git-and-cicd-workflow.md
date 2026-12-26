@@ -1,0 +1,245 @@
+# Quy Trình Git, Git Convention & Luồng CI/CD — 05_Library_Management
+
+Tài liệu này quy định thống nhất cách tổ chức nhánh Git, quy ước đặt tên nhánh/commit/Pull Request và chi tiết từng bước của hệ thống CI/CD cho dự án **Hệ thống quản lý thư viện (05_Library_Management)**.
+
+---
+
+## 1. Cách Tổ chức Git & Chiến lược Phân nhánh
+
+Dự án sử dụng mô hình **Monorepo** kết hợp chiến lược phân nhánh **Environment-Based Gitflow tinh gọn** gồm 2 nhánh dài hạn (`main`, `dev`) và các nhánh ngắn hạn theo tác vụ (`feature/*`, `fix/*`, `ops/*`, `hotfix/*`).
+
+### 1.1. Sơ đồ Luồng Phân nhánh
+
+```mermaid
+flowchart LR
+    subgraph DevFlow["Luồng phát triển hằng ngày"]
+        DEV1["dev (Integration)"] -->|"Tách nhánh"| FEAT["feature/circulation/loan-api"]
+        DEV1 -->|"Tách nhánh"| OPS["ops/ci-trivy-scan"]
+        FEAT -->|"PR + CI Pass + Review (Squash Merge)"| DEV2["dev (Đã tích hợp)"]
+        OPS -->|"PR + CI Pass + Review (Squash Merge)"| DEV2
+    end
+
+    subgraph ProdFlow["Luồng phát hành Production"]
+        DEV2 -->|"Release PR + Full CI + Review (Merge Commit)"| MAIN["main (Production)"]
+        MAIN -->|"Auto CD"| GHCR["GHCR (sha-7chars) -> Linux Server"]
+    end
+
+    subgraph Emergency["Luồng sửa lỗi khẩn cấp"]
+        MAIN -->|"Tách khẩn cấp"| HF["hotfix/inventory-copy-lock"]
+        HF -->|"PR + CI Pass"| MAIN
+        HF -.->|"Back-merge đồng bộ"| DEV2
+    end
+```
+
+### 1.2. Vai trò và Quy tắc Từng Loại Nhánh
+
+| Loại nhánh | Tách từ | Merge vào | Vòng đời | Mục đích & Kích hoạt CI/CD |
+| :--- | :--- | :--- | :--- | :--- |
+| `main` | Khởi tạo | Không xóa | Dài hạn | **Production**: Chỉ chứa mã nguồn đã kiểm thử ổn định. Mọi merge vào `main` tự động chạy **CD Deploy lên Linux Server** |
+| `dev` | `main` | `main` (qua Release PR) | Dài hạn | **Development / Integration**: Nhánh gom code chung của team dev; chạy CI kiểm thử tích hợp và có thể push image `dev-<sha>` lên GHCR |
+| `feature/<scope>/<mo-ta>` | `dev` | `dev` | Ngắn hạn (xóa sau merge) | Phát triển tính năng mới (ví dụ: `feature/circulation/loan-idempotency`) |
+| `fix/<scope>/<mo-ta>` | `dev` | `dev` | Ngắn hạn (xóa sau merge) | Sửa lỗi phát hiện trong quá trình phát triển trên `dev` (ví dụ: `fix/fine/overdue-calc`) |
+| `ops/<mo-ta>` | `dev` | `dev` | Ngắn hạn (xóa sau merge) | Thay đổi hạ tầng DevOps: Dockerfile, Compose, GitHub Actions, Prometheus, Grafana, EFK |
+| `hotfix/<mo-ta>` | `main` | `main` và `dev` | Ngắn hạn (xóa sau merge) | Sửa lỗi nghiêm trọng trên Production cần phát hành gấp; sau khi merge `main` phải back-merge ngay về `dev` |
+
+### 1.3. Cấu hình Branch Protection Rules (Bắt buộc trên GitHub)
+
+Áp dụng cho cả hai nhánh `main` và `dev` trong **Settings → Branches → Branch protection rules**:
+
+* **Cấm push trực tiếp**: Bật `Require a pull request before merging` (kể cả với Admin nếu muốn chứng minh kỷ luật tuyệt đối).
+* **Bắt buộc Code Review**: Tối thiểu `1` approval; bật `Dismiss stale pull request approvals when new commits are pushed` và `Require review from Code Owners`.
+* **Bắt buộc CI Pass**: Bật `Require status checks to pass before merging` và chọn bắt buộc job `build-test-scan` (bao gồm Checkstyle, Unit/Integration Test và Trivy Scan).
+* **Cấm phá lịch sử**: Không cho phép `force push` và không cho phép xóa nhánh `main`/`dev`.
+* **Quy tắc Merge**:
+  * Merge `feature/*`, `fix/*`, `ops/*` vào `dev`: Dùng **Squash and Merge** để mỗi PR gọn thành 1 commit sạch trên `dev`.
+  * Merge `dev` vào `main`: Dùng **Create a merge commit** để giữ rõ lịch sử phân kỳ và mốc phát hành giữa `dev` và `main`.
+
+---
+
+## 2. Git Convention (Nhánh, Commit, PR & Tag)
+
+### 2.1. Quy ước Đặt tên Nhánh
+
+Cú pháp bắt buộc: `<type>/<scope>/<short-kebab-description>` (hoặc `<type>/<short-kebab-description>` cho `ops`/`hotfix`).
+
+* Chỉ dùng chữ thường (`a-z`), chữ số (`0-9`) và dấu gạch nối (`-`).
+* Không dùng dấu tiếng Việt, khoảng trắng hay gạch dưới (`_`).
+* Ví dụ chuẩn:
+  * `feature/inventory/pessimistic-locking`
+  * `feature/circulation/return-event-publisher`
+  * `fix/fine/duplicate-event-idempotency`
+  * `ops/grafana-service-dashboard`
+  * `hotfix/gateway-correlation-header`
+
+### 2.2. Quy ước Commit Message (Conventional Commits)
+
+Mọi commit và tiêu đề PR bắt buộc tuân theo chuẩn **Conventional Commits**:
+
+```text
+<type>(<scope>): <mô tả ngắn gọn ở thì hiện tại, không chấm cuối câu>
+
+[Body tùy chọn: giải thích TẠI SAO thay đổi, không chỉ lặp lại code]
+
+[Footer tùy chọn: Refs: #14 hoặc BREAKING CHANGE: ...]
+```
+
+| `<type>` | Ý nghĩa | `<scope>` chuẩn trong Monorepo |
+| :--- | :--- | :--- |
+| `feat` | Thêm tính năng nghiệp vụ mới | `gateway`, `catalog`, `member`, `circulation`, `inventory`, `fine`, `notification` |
+| `fix` | Sửa lỗi ứng dụng hoặc dữ liệu | Tên service bị ảnh hưởng hoặc `obs` (`common-observability`) |
+| `ops` | Thay đổi Docker, Compose, Prometheus, Grafana, EFK, Scripts | `docker`, `monitoring`, `logging`, `infra`, `scripts` |
+| `ci` | Thay đổi GitHub Actions workflows (`.github/workflows/*`) | `ci`, `cd`, `trivy`, `rollback` |
+| `test` | Chỉ thêm hoặc sửa Unit Test / Integration Test / Postman | Tên service hoặc `e2e` |
+| `refactor` | Tái cấu trúc code không đổi hành vi nghiệp vụ | Tên service hoặc `obs` |
+| `docs` | Cập nhật `README.md`, `docs/*.md`, sơ đồ | `docs`, `readme`, `architecture` |
+| `chore` | Cập nhật dependency Gradle, `.gitignore`, config phụ trợ | `gradle`, `repo` |
+
+**Ví dụ Commit ĐÚNG vs. SAI:**
+
+* **ĐÚNG**: `feat(inventory): add pessimistic lock on book copy reservation`
+* **ĐÚNG**: `ops(monitoring): add ServiceDown and HighHttp5xxErrorRate alert rules`
+* **ĐÚNG**: `ci(trivy): fail pipeline on CRITICAL container vulnerabilities`
+* **SAI**: `update code`, `fix bug`, `sua loi muon sach`, `WIP`
+
+### 2.3. Quy ước Pull Request (PR) & Code Review
+
+* **Tiêu đề PR**: Phải đúng định dạng Conventional Commits (vì khi Squash Merge vào `dev`, GitHub sẽ dùng chính tiêu đề PR làm commit message).
+* **Quy mô PR**: Giữ PR nhỏ gọn, chỉ giải quyết 1 mục tiêu duy nhất (khuyến nghị `< 400` dòng code logic, tách riêng PR hạ tầng `ops/*` với PR tính năng `feature/*`).
+* **Mẫu mô tả PR chuẩn (`.github/PULL_REQUEST_TEMPLATE.md`)**:
+
+```markdown
+## Mô tả thay đổi
+- Tóm tắt ngắn gọn mục tiêu của PR và liên kết Issue (nếu có): Refs #<issue_id>
+
+## Phạm vi ảnh hưởng
+- [ ] api-gateway
+- [ ] catalog-service / member-service / circulation-service / inventory-service / fine-service / notification-service
+- [ ] libs/common-observability
+- [ ] infra / CI-CD / Monitoring / Logging
+
+## Cách kiểm thử
+- Lệnh đã chạy local (ví dụ: `./gradlew :services:circulation-service:check`):
+- Kết quả / minh chứng (nếu thay đổi API hoặc Dashboard):
+
+## Checklist trước khi gửi Review
+- [ ] Code tuân thủ Checkstyle và pass toàn bộ Unit/Integration Tests
+- [ ] Không commit mật khẩu, token, file `.env` hay in dữ liệu nhạy cảm ra log
+- [ ] API/Event mới có truyền `X-Correlation-Id` và không vi phạm ranh giới DB
+- [ ] Đã cập nhật tài liệu (`docs/` hoặc `.env.example`) nếu có thay đổi cấu hình
+```
+
+* **Trách nhiệm Reviewer**: Kiểm tra logic nghiệp vụ (đặc biệt locking chống cấp trùng bản sao, idempotency tính phạt), xác nhận CI xanh hoàn toàn và đảm bảo không có secret/hardcode trong diff trước khi bấm **Approve**.
+
+### 2.4. Quy ước Tag & Đánh phiên bản (Versioning)
+
+* **Git Release Tag (trên `main`)**: Tuân theo Semantic Versioning `vMAJOR.MINOR.PATCH` (ví dụ `v1.0.0`, `v1.1.0`, `v1.1.1`) khi kết thúc một mốc phát hành lớn.
+* **Docker Image Tag (trên GHCR)**: Bắt buộc dùng **Immutable Tag** gắn theo commit SHA (`sha-<7chars>`, ví dụ `ghcr.io/<owner>/library-circulation-service:sha-a1b2c3d`). Khi có Git Tag `vX.Y.Z`, gắn thêm tag `vX.Y.Z` cùng trỏ tới chính digest đó. Tuyệt đối không triển khai chỉ bằng `:latest`.
+
+---
+
+## 3. Chi tiết Các Step CI và CD
+
+### 3.1. Ma trận Kích hoạt Pipeline theo Nhánh
+
+| Sự kiện Git | Workflow chạy | Mục tiêu chính | Có Push GHCR? | Có Deploy Server? |
+| :--- | :--- | :--- | :--- | :--- |
+| Mở / cập nhật PR vào `dev` | `ci.yml` | Build, Checkstyle, Test, Upload Report, Docker Build local, Trivy Scan | Không | Không |
+| Merge vào `dev` | `ci.yml` (+ optional dev tag) | Kiểm chứng tích hợp trên nhánh `dev`; tùy chọn đẩy `dev-<sha>` lên GHCR | Tùy chọn (`dev-<sha>`) | Không (hoặc môi trường staging nếu có) |
+| Mở PR từ `dev` (hoặc `hotfix/*`) vào `main` | `ci.yml` | Chạy đầy đủ kiểm tra chất lượng, test và bảo mật cho toàn bộ service thay đổi | Không | Không |
+| Merge vào `main` | `ci.yml` → `cd-deploy.yml` | Build & Push immutable `sha-<7chars>` lên GHCR, SSH Deploy lên Linux Server, Smoke Test & Auto-Rollback | **Có** (`sha-<7chars>`) | **Có** (Production Linux Server) |
+| Chạy thủ công `workflow_dispatch` | `rollback.yml` | Rollback Linux Server về một `target_tag` ổn định bất kỳ trên GHCR | Không | **Có** (Rollback) |
+
+### 3.2. Sơ đồ Các Step CI & CD End-to-End
+
+```mermaid
+flowchart TD
+    subgraph CI["CI Pipeline (.github/workflows/ci.yml)"]
+        C1["Step 1: Checkout & Path Filter (dorny/paths-filter)"] --> C2["Step 2: Setup Java 21 + Gradle Cache"]
+        C2 --> C3["Step 3: Checkstyle & Gradle Build"]
+        C3 --> C4["Step 4: Unit Test (JUnit 5/Mockito) & Integration Test (Testcontainers)"]
+        C4 --> C5["Step 5: Upload Test & JaCoCo Artifacts (if: always)"]
+        C4 -->|"Pass"| C6["Step 6: Docker Buildx (Multi-stage, Non-root, load local)"]
+        C6 --> C7["Step 7: Trivy Image Scan (Fail on CRITICAL)"]
+    end
+
+    subgraph CD["CD Pipeline (.github/workflows/cd-deploy.yml trên main)"]
+        D1["Step 1: Gate kiểm tra CI trên main PASS"] --> D2["Step 2: Login GHCR & Sinh tag sha-7chars"]
+        D2 --> D3["Step 3: Build & Push Immutable Images lên GHCR"]
+        D3 --> D4["Step 4: Đồng bộ infra/ lên Linux Server qua SSH/rsync"]
+        D4 --> D5["Step 5: Chạy deploy.sh (Backup PREVIOUS_TAG, pull & up -d)"]
+        D5 --> D6["Step 6: Chạy smoke-test.sh (Actuator Health + API Gateway Check)"]
+        D6 -->|"PASS"| D7["Step 7a: Release Thành công & Ghi .deploy_history"]
+        D6 -->|"FAIL"| D8["Step 7b: Auto-Rollback về PREVIOUS_TAG & Fail Job"]
+    end
+
+    C7 -->|"Merge vào main"| D1
+```
+
+### 3.3. Chi tiết 7 Step trong CI Pipeline (`ci.yml`)
+
+1. **Step 1 — Checkout & Path Filtering**:
+   * Dùng `actions/checkout@v4` và `dorny/paths-filter@v3` kiểm tra thư mục nào thay đổi (`services/<name>/**`).
+   * Nếu có thay đổi ở `libs/common-observability/**` hoặc `build.gradle` gốc, tự động kích hoạt matrix chạy toàn bộ 7 service (6 microservices + `api-gateway`).
+2. **Step 2 — Setup Môi trường & Cache**:
+   * Cài đặt `temurin` Java 21 (`actions/setup-java@v4`) kèm `cache: gradle` để rút ngắn thời gian build từ nhiều phút xuống còn vài chục giây.
+3. **Step 3 — Code Quality Check & Compile**:
+   * Chạy `checkstyleMain` và `checkstyleTest` dựa trên `config/checkstyle/checkstyle.xml` để đảm bảo chuẩn code thống nhất toàn team.
+4. **Step 4 — Automated Testing (Unit & Integration)**:
+   * Chạy `./gradlew :services:<svc>:check --no-daemon`: thực thi đồng thời Unit Test (JUnit 5 + Mockito) và Integration Test (Testcontainers khởi tạo PostgreSQL/RabbitMQ thật).
+   * Nếu bất kỳ test nào thất bại (như trong Kịch bản Demo 1), pipeline lập tức dừng và khóa nút Merge PR.
+5. **Step 5 — Lưu trữ Test & Coverage Artifacts**:
+   * Dùng `actions/upload-artifact@v4` với điều kiện `if: always()` để lưu `build/reports/tests/` và `build/reports/jacoco/` phục vụ kiểm tra lỗi và minh chứng chấm điểm.
+6. **Step 6 — Docker Image Build (Multi-stage)**:
+   * Dùng `docker/build-push-action@v6` với `push: false`, `load: true` để kiểm chứng `Dockerfile` build thành công (non-root user, JRE slim, có `HEALTHCHECK`).
+7. **Step 7 — Container Security Scan (Trivy)**:
+   * Chạy `aquasecurity/trivy-action` quét image vừa build cục bộ với `severity: CRITICAL`, `exit-code: '1'`, `ignore-unfixed: true`. Image có lỗ hổng nghiêm trọng đã có bản vá sẽ bị chặn ngay trước khi merge.
+
+### 3.4. Chi tiết 7 Step trong CD Pipeline (`cd-deploy.yml`) & Rollback (`rollback.yml`)
+
+CD chỉ kích hoạt khi nhánh `main` đã vượt qua toàn bộ 7 bước CI:
+
+1. **Step 1 — CI Gate & Environment Guard**:
+   * Xác nhận sự kiện đến từ nhánh `main` và toàn bộ matrix CI đã thành công.
+2. **Step 2 — Xác thực GHCR & Tạo Immutable Tag**:
+   * Đăng nhập `ghcr.io` bằng `GITHUB_TOKEN` (quyền `packages: write`).
+   * Sinh biến `IMAGE_TAG=sha-${GITHUB_SHA::7}` (và thêm tag `vX.Y.Z` nếu phát hành theo Git tag).
+3. **Step 3 — Build & Push Image lên GHCR**:
+   * Đẩy các image đã cập nhật lên `ghcr.io/<owner>/library-<service>:<IMAGE_TAG>` kèm Docker layer cache (`type=gha`) để tăng tốc.
+4. **Step 4 — Đồng bộ Hạ tầng sang Linux Server**:
+   * Dùng SSH deploy key từ GitHub Secrets (`SERVER_HOST`, `SERVER_USER`, `SERVER_SSH_KEY`) để `rsync` thư mục `infra/` sang `/opt/library-management/infra/`. Không ghi đè file `/opt/library-management/.env` chứa secret thật trên server.
+5. **Step 5 — Triển khai Có lưu Vết (`deploy.sh`)**:
+   * Ghi nhận tag hiện đang chạy từ `.current_tag` sang `.previous_tag` và append nhật ký vào `.deploy_history`.
+   * Cập nhật `IMAGE_TAG=<sha-tag>` trong `.env.release`.
+   * Kéo image mới từ GHCR và khởi chạy lại container bị thay đổi bằng `docker compose --env-file .env --env-file .env.release -f infra/docker/docker-compose.base.yml -f infra/docker/docker-compose.prod.yml pull && up -d --remove-orphans`.
+6. **Step 6 — Post-Deploy Health Check & Smoke Test (`smoke-test.sh`)**:
+   * Chờ tối đa 90 giây kiểm tra `/actuator/health/readiness` của Gateway và 6 microservices đều trả `"status": "UP"`.
+   * Gửi request kiểm thử thực qua Gateway kèm `X-Correlation-Id: smoke-<IMAGE_TAG>` để xác nhận định tuyến và luồng xử lý hoạt động thật.
+7. **Step 7 — Xác nhận Hoàn tất hoặc Tự động Rollback**:
+   * **Nếu Step 6 PASS**: Ghi nhận `.current_tag` mới, kết thúc CD thành công.
+   * **Nếu Step 6 FAIL**: `deploy.sh` tự động gọi `rollback.sh` kéo lại `.previous_tag`, khởi động lại bản ổn định cũ, chạy lại smoke test xác nhận khôi phục và trả về `exit 1` để GitHub Actions báo đỏ.
+   * **Rollback thủ công (`rollback.yml`)**: Bất cứ lúc nào phát hiện lỗi sau release, vận hành viên vào tab **Actions → Manual Rollback**, chọn `Run workflow` và nhập `target_tag` (ví dụ `sha-9c8d7e6`) để đưa hệ thống về đúng phiên bản mong muốn.
+
+---
+
+## 4. Quy trình Thao tác Git Hằng ngày cho Thành viên Team
+
+```bash
+# 1. Cập nhật nhánh dev mới nhất trước khi bắt đầu task
+git checkout dev
+git pull origin dev
+
+# 2. Tạo nhánh làm việc đúng convention
+git checkout -b feature/circulation/loan-idempotency
+
+# 3. Code và chạy kiểm thử local trước khi commit
+./gradlew :services:circulation-service:check
+
+# 4. Commit theo chuẩn Conventional Commits
+git add .
+git commit -m "feat(circulation): enforce Idempotency-Key on loan creation"
+
+# 5. Đẩy nhánh lên GitHub và mở Pull Request vào nhánh dev
+git push -u origin feature/circulation/loan-idempotency
+```
+
+Sau khi PR vào `dev` được **CI pass** và **Approve**, bấm **Squash and Merge** và xóa nhánh `feature/*`. Khi nhóm sẵn sàng phát hành lên Linux Server, tạo một **Release PR từ `dev` → `main`**, chờ full CI pass + review, rồi bấm **Merge Commit** để CD tự động triển khai.
