@@ -1,17 +1,23 @@
 package org.example.observability.servlet;
 
 import org.example.observability.CorrelationIdConstants;
+import org.example.observability.exception.LibraryErrorCode;
+import org.example.observability.exception.LibraryException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ProblemDetail;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.net.URI;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -21,9 +27,42 @@ public class GlobalExceptionHandler {
 
     private static final Logger LOG = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
+    @ExceptionHandler(LibraryException.class)
+    public ProblemDetail handleLibraryException(LibraryException ex) {
+        LibraryErrorCode code = ex.getErrorCode();
+        String detail = ex.getMessage() != null && !ex.getMessage().isBlank() ? ex.getMessage() : code.getTitle();
+        return createProblemDetail(code.getStatusCode(), code.typeUri(), code.getTitle(), detail);
+    }
+
     @ExceptionHandler(IllegalArgumentException.class)
     public ProblemDetail handleIllegalArgument(IllegalArgumentException ex) {
-        return createProblemDetail(HttpStatus.BAD_REQUEST, "Bad Request", ex.getMessage());
+        return createProblemDetail(
+                LibraryErrorCode.BAD_REQUEST.getStatusCode(),
+                LibraryErrorCode.BAD_REQUEST.typeUri(),
+                LibraryErrorCode.BAD_REQUEST.getTitle(),
+                ex.getMessage()
+        );
+    }
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ProblemDetail handleTypeMismatch(MethodArgumentTypeMismatchException ex) {
+        String detail = "Invalid value '" + ex.getValue() + "' for parameter '" + ex.getName() + "'";
+        return createProblemDetail(
+                LibraryErrorCode.BAD_REQUEST.getStatusCode(),
+                LibraryErrorCode.BAD_REQUEST.typeUri(),
+                LibraryErrorCode.BAD_REQUEST.getTitle(),
+                detail
+        );
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ProblemDetail handleNotReadable(HttpMessageNotReadableException ex) {
+        return createProblemDetail(
+                LibraryErrorCode.BAD_REQUEST.getStatusCode(),
+                LibraryErrorCode.BAD_REQUEST.typeUri(),
+                LibraryErrorCode.BAD_REQUEST.getTitle(),
+                "Malformed JSON request body"
+        );
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
@@ -33,8 +72,9 @@ public class GlobalExceptionHandler {
             fieldErrors.put(error.getField(), error.getDefaultMessage());
         }
         ProblemDetail problem = createProblemDetail(
-                HttpStatus.BAD_REQUEST,
-                "Validation Failed",
+                LibraryErrorCode.VALIDATION_ERROR.getStatusCode(),
+                LibraryErrorCode.VALIDATION_ERROR.typeUri(),
+                LibraryErrorCode.VALIDATION_ERROR.getTitle(),
                 "Request validation failed"
         );
         problem.setProperty("errors", fieldErrors);
@@ -46,28 +86,28 @@ public class GlobalExceptionHandler {
         HttpStatus status = HttpStatus.resolve(ex.getStatusCode().value());
         String title = status != null ? status.getReasonPhrase() : "Error";
         String detail = ex.getReason() != null ? ex.getReason() : title;
-        return createProblemDetail(ex.getStatusCode().value(), title, detail);
+        return createProblemDetail(ex.getStatusCode().value(), null, title, detail);
     }
 
     @ExceptionHandler(Exception.class)
     public ProblemDetail handleUnexpected(Exception ex) {
         LOG.error("Unhandled exception occurred", ex);
         return createProblemDetail(
-                HttpStatus.INTERNAL_SERVER_ERROR,
-                "Internal Server Error",
+                LibraryErrorCode.INTERNAL_ERROR.getStatusCode(),
+                LibraryErrorCode.INTERNAL_ERROR.typeUri(),
+                LibraryErrorCode.INTERNAL_ERROR.getTitle(),
                 "An unexpected error occurred"
         );
     }
 
-    private ProblemDetail createProblemDetail(HttpStatus status, String title, String detail) {
-        return createProblemDetail(status.value(), title, detail);
-    }
-
-    private ProblemDetail createProblemDetail(int statusCode, String title, String detail) {
+    private ProblemDetail createProblemDetail(int statusCode, URI type, String title, String detail) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(
-                org.springframework.http.HttpStatusCode.valueOf(statusCode),
+                HttpStatusCode.valueOf(statusCode),
                 detail
         );
+        if (type != null) {
+            problem.setType(type);
+        }
         problem.setTitle(title);
         String correlationId = MDC.get(CorrelationIdConstants.CORRELATION_ID_MDC_KEY);
         if (correlationId != null && !correlationId.isBlank()) {
