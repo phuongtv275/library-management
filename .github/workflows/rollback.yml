@@ -1,0 +1,45 @@
+name: Manual Rollback - Staging VPS
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_tag:
+        description: "Immutable GHCR tag to restore (e.g. sha-a1b2c3d or v1.0.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  rollback-staging:
+    name: Rollback Staging VPS
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate target_tag format
+        env:
+          TARGET_TAG: ${{ inputs.target_tag }}
+        run: |
+          if [[ ! "${TARGET_TAG}" =~ ^(sha-[0-9a-f]{7}|v[0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+            echo "ERROR: Invalid target_tag '${TARGET_TAG}'. Expected sha-<7hex> or vX.Y.Z." >&2
+            exit 1
+          fi
+
+      - name: Configure SSH client
+        env:
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+          SERVER_SSH_KEY: ${{ secrets.SERVER_SSH_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "${SERVER_SSH_KEY}" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -H "${SERVER_HOST}" >> ~/.ssh/known_hosts
+
+      - name: Execute rollback.sh on Staging VPS
+        env:
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+          SERVER_USER: ${{ secrets.SERVER_USER }}
+          TARGET_TAG: ${{ inputs.target_tag }}
+        run: |
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes "${SERVER_USER}@${SERVER_HOST}" \
+            "cd /opt/library-management && ./infra/scripts/rollback.sh '${TARGET_TAG}'"

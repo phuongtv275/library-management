@@ -1,0 +1,253 @@
+name: CI - Build, Test & Security Scan
+
+on:
+  pull_request:
+    branches: ["develop", "main"]
+  push:
+    branches: ["develop", "main"]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  detect-changes:
+    name: Detect Changed Modules
+    runs-on: ubuntu-latest
+    outputs:
+      services: ${{ steps.build-matrix.outputs.services }}
+      has_services: ${{ steps.build-matrix.outputs.has_services }}
+      run_common_lib: ${{ steps.build-matrix.outputs.run_common_lib }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Detect path changes
+        id: filter
+        if: github.event_name != 'workflow_dispatch'
+        uses: dorny/paths-filter@v3
+        with:
+          filters: |
+            shared:
+              - 'libs/**'
+              - 'build.gradle'
+              - 'settings.gradle'
+              - 'config/checkstyle/**'
+              - 'gradle/**'
+              - 'gradlew'
+            api-gateway:
+              - 'services/api-gateway/**'
+            catalog-service:
+              - 'services/catalog-service/**'
+            member-service:
+              - 'services/member-service/**'
+            circulation-service:
+              - 'services/circulation-service/**'
+            inventory-service:
+              - 'services/inventory-service/**'
+            fine-service:
+              - 'services/fine-service/**'
+            notification-service:
+              - 'services/notification-service/**'
+
+      - name: Compute service matrix
+        id: build-matrix
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          SHARED: ${{ steps.filter.outputs.shared }}
+          API_GATEWAY: ${{ steps.filter.outputs.api-gateway }}
+          CATALOG: ${{ steps.filter.outputs.catalog-service }}
+          MEMBER: ${{ steps.filter.outputs.member-service }}
+          CIRCULATION: ${{ steps.filter.outputs.circulation-service }}
+          INVENTORY: ${{ steps.filter.outputs.inventory-service }}
+          FINE: ${{ steps.filter.outputs.fine-service }}
+          NOTIFICATION: ${{ steps.filter.outputs.notification-service }}
+        run: |
+          ALL_SERVICES=(
+            "api-gateway"
+            "catalog-service"
+            "member-service"
+            "circulation-service"
+            "inventory-service"
+            "fine-service"
+            "notification-service"
+          )
+
+          SELECTED=()
+          RUN_COMMON="false"
+
+          if [[ "${EVENT_NAME}" == "workflow_dispatch" || "${SHARED}" == "true" ]]; then
+            SELECTED=("${ALL_SERVICES[@]}")
+            RUN_COMMON="true"
+          else
+            [[ "${API_GATEWAY}" == "true" ]] && SELECTED+=("api-gateway")
+            [[ "${CATALOG}" == "true" ]] && SELECTED+=("catalog-service")
+            [[ "${MEMBER}" == "true" ]] && SELECTED+=("member-service")
+            [[ "${CIRCULATION}" == "true" ]] && SELECTED+=("circulation-service")
+            [[ "${INVENTORY}" == "true" ]] && SELECTED+=("inventory-service")
+            [[ "${FINE}" == "true" ]] && SELECTED+=("fine-service")
+            [[ "${NOTIFICATION}" == "true" ]] && SELECTED+=("notification-service")
+          fi
+
+          if [[ "${#SELECTED[@]}" -eq 0 ]]; then
+            echo "services=[]" >> "${GITHUB_OUTPUT}"
+            echo "has_services=false" >> "${GITHUB_OUTPUT}"
+          else
+            JSON="$(printf '%s\n' "${SELECTED[@]}" | jq -R . | jq -sc .)"
+            echo "services=${JSON}" >> "${GITHUB_OUTPUT}"
+            echo "has_services=true" >> "${GITHUB_OUTPUT}"
+          fi
+          echo "run_common_lib=${RUN_COMMON}" >> "${GITHUB_OUTPUT}"
+
+  common-lib-check:
+    name: Check libs/common-observability
+    needs: detect-changes
+    if: needs.detect-changes.outputs.run_common_lib == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Set up JDK 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+          cache: 'gradle'
+
+      - name: Run check on common-observability
+        run: |
+          chmod +x ./gradlew
+          ./gradlew :libs:common-observability:check --no-daemon
+
+      - name: Upload test and coverage reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reports-common-observability
+          path: |
+            libs/common-observability/build/reports/tests/
+            libs/common-observability/build/reports/jacoco/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  infra-lint:
+    name: Validate Infra, Scripts & Compose
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Validate shell scripts syntax
+        run: |
+          bash -n infra/scripts/*.sh infra/docker/postgres/init-dbs.sh infra/docker/kafka/init-topics.sh infra/vps/initial-script.sh
+          sh -n infra/logging/elasticsearch/init-ilm-kibana.sh
+
+      - name: Validate Grafana dashboard JSON files
+        run: |
+          for f in infra/monitoring/grafana/provisioning/dashboards/json/*.json; do
+            python3 -m json.tool "$f" >/dev/null
+          done
+
+      - name: Validate Docker Compose configurations
+        run: |
+          docker compose --env-file .env.example \
+            -f infra/docker/docker-compose.base.yml \
+            -f infra/docker/docker-compose.local.yml config --quiet
+          IMAGE_TAG=sha-ci00000 docker compose --env-file .env.example \
+            -f infra/docker/docker-compose.base.yml \
+            -f infra/docker/docker-compose.prod.yml config --quiet
+          docker compose --env-file .env.example \
+            -f infra/docker/docker-compose.observability.yml \
+            --profile monitoring --profile logging config --quiet
+
+  build-test-scan:
+    name: Build, Test & Scan (${{ matrix.service }})
+    needs: detect-changes
+    if: needs.detect-changes.outputs.has_services == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service: ${{ fromJSON(needs.detect-changes.outputs.services) }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Set up JDK 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+          cache: 'gradle'
+
+      - name: Run Checkstyle, Tests & JaCoCo
+        run: |
+          chmod +x ./gradlew
+          ./gradlew :services:${{ matrix.service }}:check --no-daemon
+
+      - name: Upload test and coverage reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reports-${{ matrix.service }}
+          path: |
+            services/${{ matrix.service }}/build/reports/tests/
+            services/${{ matrix.service }}/build/reports/jacoco/
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build Docker image locally for scanning
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: services/${{ matrix.service }}/Dockerfile
+          push: false
+          load: true
+          tags: library-${{ matrix.service }}:ci-scan
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Trivy vulnerability scan (CRITICAL gate)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: library-${{ matrix.service }}:ci-scan
+          format: table
+          exit-code: '1'
+          ignore-unfixed: true
+          severity: CRITICAL
+
+  ci-gate:
+    name: ci-gate
+    needs: [detect-changes, common-lib-check, infra-lint, build-test-scan]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Evaluate CI gate results
+        env:
+          DETECT: ${{ needs.detect-changes.result }}
+          COMMON: ${{ needs.common-lib-check.result }}
+          INFRA: ${{ needs.infra-lint.result }}
+          BUILD: ${{ needs.build-test-scan.result }}
+        run: |
+          echo "detect-changes:   ${DETECT}"
+          echo "common-lib-check: ${COMMON}"
+          echo "infra-lint:       ${INFRA}"
+          echo "build-test-scan:  ${BUILD}"
+
+          for result in "${DETECT}" "${COMMON}" "${INFRA}" "${BUILD}"; do
+            if [[ "${result}" == "failure" || "${result}" == "cancelled" ]]; then
+              echo "ERROR: One or more required CI jobs failed or were cancelled." >&2
+              exit 1
+            fi
+          done
+
+          echo "CI gate passed."
