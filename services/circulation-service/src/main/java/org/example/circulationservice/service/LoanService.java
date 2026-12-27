@@ -11,5 +11,7 @@ public interface LoanService {
 
     LoanCreationResult createLoan(String idempotencyKey, CreateLoanRequest request);
 
+    LoanResponse renewLoan(UUID loanId);
+
     List<LoanResponse> getLoansByMember(UUID memberId);
 }

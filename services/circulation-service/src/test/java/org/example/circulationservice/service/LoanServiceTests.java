@@ -10,8 +10,10 @@ import org.example.circulationservice.client.dto.ReserveCopyClientRequest;
 import org.example.circulationservice.client.dto.ReservedCopyClientResponse;
 import org.example.circulationservice.dto.CreateLoanRequest;
 import org.example.circulationservice.dto.LoanCreationResult;
+import org.example.circulationservice.dto.LoanResponse;
 import org.example.circulationservice.entity.IdempotencyKey;
 import org.example.circulationservice.entity.Loan;
+import org.example.circulationservice.entity.LoanStatus;
 import org.example.circulationservice.metrics.CirculationMetrics;
 import org.example.circulationservice.repository.LoanRepository;
 import org.example.circulationservice.service.impl.LoanServiceImpl;
@@ -30,6 +32,7 @@ import java.security.MessageDigest;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.Collections;
 import java.util.HexFormat;
 import java.util.Optional;
@@ -221,6 +224,107 @@ class LoanServiceTests {
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("DB write failed");
         verify(inventoryClient).releaseCopy(COPY_ID);
+    }
+
+    @Test
+    void renewLoanExtendsDueDateBySevenDaysAndIncrementsRenewCount() {
+        UUID loanId = UUID.randomUUID();
+        Instant initialDue = FIXED_NOW.plus(7, ChronoUnit.DAYS);
+        Loan loan = Loan.builder()
+                .id(loanId)
+                .memberId(MEMBER_ID)
+                .bookId(BOOK_ID)
+                .copyId(COPY_ID)
+                .borrowedAt(FIXED_NOW)
+                .dueDate(initialDue)
+                .renewCount(0)
+                .status(LoanStatus.ACTIVE)
+                .build();
+        when(loanRepository.findByIdForUpdate(loanId)).thenReturn(Optional.of(loan));
+        when(loanRepository.saveAndFlush(any(Loan.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        LoanResponse first = loanService.renewLoan(loanId);
+        assertThat(first.renewCount()).isEqualTo(1);
+        assertThat(first.dueDate()).isEqualTo(initialDue.plus(7, ChronoUnit.DAYS));
+
+        LoanResponse second = loanService.renewLoan(loanId);
+        assertThat(second.renewCount()).isEqualTo(2);
+        assertThat(second.dueDate()).isEqualTo(initialDue.plus(14, ChronoUnit.DAYS));
+    }
+
+    @Test
+    void renewLoanThrowsNotFoundWhenMissing() {
+        UUID missingId = UUID.randomUUID();
+        when(loanRepository.findByIdForUpdate(missingId)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> loanService.renewLoan(missingId))
+                .isInstanceOf(LibraryException.class)
+                .extracting(ex -> ((LibraryException) ex).getErrorCode())
+                .isEqualTo(LibraryErrorCode.RESOURCE_NOT_FOUND);
+    }
+
+    @Test
+    void renewLoanThrows422WhenNotActive() {
+        UUID loanId = UUID.randomUUID();
+        Loan returned = Loan.builder()
+                .id(loanId)
+                .memberId(MEMBER_ID)
+                .bookId(BOOK_ID)
+                .copyId(COPY_ID)
+                .borrowedAt(FIXED_NOW.minus(10, ChronoUnit.DAYS))
+                .dueDate(FIXED_NOW.plus(4, ChronoUnit.DAYS))
+                .returnedAt(FIXED_NOW.minus(1, ChronoUnit.DAYS))
+                .renewCount(0)
+                .status(LoanStatus.RETURNED)
+                .build();
+        when(loanRepository.findByIdForUpdate(loanId)).thenReturn(Optional.of(returned));
+
+        assertThatThrownBy(() -> loanService.renewLoan(loanId))
+                .isInstanceOf(LibraryException.class)
+                .extracting(ex -> ((LibraryException) ex).getErrorCode())
+                .isEqualTo(LibraryErrorCode.BUSINESS_RULE_VIOLATION);
+    }
+
+    @Test
+    void renewLoanThrows422WhenOverdue() {
+        UUID loanId = UUID.randomUUID();
+        Loan overdue = Loan.builder()
+                .id(loanId)
+                .memberId(MEMBER_ID)
+                .bookId(BOOK_ID)
+                .copyId(COPY_ID)
+                .borrowedAt(FIXED_NOW.minus(15, ChronoUnit.DAYS))
+                .dueDate(FIXED_NOW.minus(1, ChronoUnit.SECONDS))
+                .renewCount(0)
+                .status(LoanStatus.ACTIVE)
+                .build();
+        when(loanRepository.findByIdForUpdate(loanId)).thenReturn(Optional.of(overdue));
+
+        assertThatThrownBy(() -> loanService.renewLoan(loanId))
+                .isInstanceOf(LibraryException.class)
+                .extracting(ex -> ((LibraryException) ex).getErrorCode())
+                .isEqualTo(LibraryErrorCode.BUSINESS_RULE_VIOLATION);
+    }
+
+    @Test
+    void renewLoanThrows422WhenMaxRenewalsReached() {
+        UUID loanId = UUID.randomUUID();
+        Loan maxed = Loan.builder()
+                .id(loanId)
+                .memberId(MEMBER_ID)
+                .bookId(BOOK_ID)
+                .copyId(COPY_ID)
+                .borrowedAt(FIXED_NOW.minus(5, ChronoUnit.DAYS))
+                .dueDate(FIXED_NOW.plus(10, ChronoUnit.DAYS))
+                .renewCount(2)
+                .status(LoanStatus.ACTIVE)
+                .build();
+        when(loanRepository.findByIdForUpdate(loanId)).thenReturn(Optional.of(maxed));
+
+        assertThatThrownBy(() -> loanService.renewLoan(loanId))
+                .isInstanceOf(LibraryException.class)
+                .extracting(ex -> ((LibraryException) ex).getErrorCode())
+                .isEqualTo(LibraryErrorCode.BUSINESS_RULE_VIOLATION);
     }
 
     private String sha256(String input) throws Exception {

@@ -5,6 +5,8 @@ import org.example.circulationservice.client.MemberClient;
 import org.example.circulationservice.client.dto.MemberEligibilityClientResponse;
 import org.example.circulationservice.client.dto.ReserveCopyClientRequest;
 import org.example.circulationservice.client.dto.ReservedCopyClientResponse;
+import org.example.circulationservice.entity.Loan;
+import org.example.circulationservice.entity.LoanStatus;
 import org.example.circulationservice.repository.IdempotencyKeyRepository;
 import org.example.circulationservice.repository.LoanRepository;
 import org.example.observability.CorrelationIdConstants;
@@ -21,12 +23,15 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -155,5 +160,82 @@ class LoanControllerTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].status").value("ACTIVE"))
                 .andExpect(jsonPath("$.length()").value(1));
+    }
+
+    @Test
+    void renewsActiveLoanUpToTwoTimesAndRejectsInvalidCases() throws Exception {
+        Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+        Instant initialDue = now.plus(7, ChronoUnit.DAYS);
+        Loan activeLoan = loanRepository.saveAndFlush(Loan.builder()
+                .id(UUID.randomUUID())
+                .memberId(ACTIVE_MEMBER)
+                .bookId(BOOK_ID)
+                .copyId(COPY_ID)
+                .borrowedAt(now)
+                .dueDate(initialDue)
+                .renewCount(0)
+                .status(LoanStatus.ACTIVE)
+                .build());
+
+        // 1st renewal -> 200, +7d, renewCount=1
+        mockMvc.perform(put("/api/v1/loans/{loanId}/renew", activeLoan.getId())
+                        .header(CorrelationIdConstants.CORRELATION_ID_HEADER, "renew-corr-1"))
+                .andExpect(status().isOk())
+                .andExpect(header().string(CorrelationIdConstants.CORRELATION_ID_HEADER, "renew-corr-1"))
+                .andExpect(jsonPath("$.loanId").value(activeLoan.getId().toString()))
+                .andExpect(jsonPath("$.renewCount").value(1))
+                .andExpect(jsonPath("$.dueDate").value(initialDue.plus(7, ChronoUnit.DAYS).toString()));
+
+        // 2nd renewal -> 200, +14d, renewCount=2
+        mockMvc.perform(put("/api/v1/loans/{loanId}/renew", activeLoan.getId()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.renewCount").value(2))
+                .andExpect(jsonPath("$.dueDate").value(initialDue.plus(14, ChronoUnit.DAYS).toString()));
+
+        // 3rd renewal -> 422 business-rule-violation
+        mockMvc.perform(put("/api/v1/loans/{loanId}/renew", activeLoan.getId()))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.type").value("https://library.local/errors/business-rule-violation"));
+
+        // Overdue loan -> 422
+        Loan overdueLoan = loanRepository.saveAndFlush(Loan.builder()
+                .id(UUID.randomUUID())
+                .memberId(ACTIVE_MEMBER)
+                .bookId(BOOK_ID)
+                .copyId(UUID.randomUUID())
+                .borrowedAt(now.minus(15, ChronoUnit.DAYS))
+                .dueDate(now.minus(1, ChronoUnit.DAYS))
+                .renewCount(0)
+                .status(LoanStatus.ACTIVE)
+                .build());
+        mockMvc.perform(put("/api/v1/loans/{loanId}/renew", overdueLoan.getId()))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.type").value("https://library.local/errors/business-rule-violation"));
+
+        // Returned loan -> 422
+        Loan returnedLoan = loanRepository.saveAndFlush(Loan.builder()
+                .id(UUID.randomUUID())
+                .memberId(ACTIVE_MEMBER)
+                .bookId(BOOK_ID)
+                .copyId(UUID.randomUUID())
+                .borrowedAt(now.minus(10, ChronoUnit.DAYS))
+                .dueDate(now.plus(4, ChronoUnit.DAYS))
+                .returnedAt(now.minus(1, ChronoUnit.DAYS))
+                .renewCount(0)
+                .status(LoanStatus.RETURNED)
+                .build());
+        mockMvc.perform(put("/api/v1/loans/{loanId}/renew", returnedLoan.getId()))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.type").value("https://library.local/errors/business-rule-violation"));
+
+        // Missing loan -> 404
+        mockMvc.perform(put("/api/v1/loans/{loanId}/renew", UUID.randomUUID()))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.type").value("https://library.local/errors/resource-not-found"));
+
+        // Invalid UUID -> 400
+        mockMvc.perform(put("/api/v1/loans/invalid-uuid/renew"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.type").value("https://library.local/errors/bad-request"));
     }
 }
