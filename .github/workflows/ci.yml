@@ -13,6 +13,7 @@ concurrency:
 
 permissions:
   contents: read
+  pull-requests: read
 
 jobs:
   detect-changes:
@@ -24,7 +25,7 @@ jobs:
       run_common_lib: ${{ steps.build-matrix.outputs.run_common_lib }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Detect path changes
         id: filter
@@ -110,7 +111,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Set up JDK 21 (Temurin)
         uses: actions/setup-java@v4
@@ -140,7 +141,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Validate shell scripts syntax
         run: |
@@ -176,7 +177,7 @@ jobs:
         service: ${{ fromJSON(needs.detect-changes.outputs.services) }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Set up JDK 21 (Temurin)
         uses: actions/setup-java@v4
