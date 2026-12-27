@@ -46,6 +46,8 @@ import java.util.UUID;
 public class LoanServiceImpl implements LoanService {
 
     private static final int DEFAULT_LOAN_DAYS = 14;
+    private static final int RENEW_EXTENSION_DAYS = 7;
+    private static final int MAX_RENEW_COUNT = 2;
     private static final int MAX_IDEMPOTENCY_KEY_LENGTH = 255;
 
     private final LoanTxManager loanTxManager;
@@ -140,6 +142,44 @@ public class LoanServiceImpl implements LoanService {
             }
             throw ex;
         }
+    }
+
+    @Override
+    @Transactional
+    public LoanResponse renewLoan(UUID loanId) {
+        Loan loan = loanRepository.findByIdForUpdate(loanId)
+                .orElseThrow(() -> new LibraryException(
+                        LibraryErrorCode.RESOURCE_NOT_FOUND,
+                        "Loan " + loanId + " was not found."
+                ));
+
+        if (loan.getStatus() != LoanStatus.ACTIVE) {
+            throw new LibraryException(
+                    LibraryErrorCode.BUSINESS_RULE_VIOLATION,
+                    "Loan " + loanId + " cannot be renewed because status is " + loan.getStatus() + "."
+            );
+        }
+
+        if (Instant.now(clock).isAfter(loan.getDueDate())) {
+            throw new LibraryException(
+                    LibraryErrorCode.BUSINESS_RULE_VIOLATION,
+                    "Loan " + loanId + " is already overdue and cannot be renewed."
+            );
+        }
+
+        if (loan.getRenewCount() >= MAX_RENEW_COUNT) {
+            throw new LibraryException(
+                    LibraryErrorCode.BUSINESS_RULE_VIOLATION,
+                    "Loan " + loanId + " has already reached the maximum renewal limit (" + MAX_RENEW_COUNT + ")."
+            );
+        }
+
+        loan.setDueDate(loan.getDueDate().plus(RENEW_EXTENSION_DAYS, ChronoUnit.DAYS));
+        loan.setRenewCount(loan.getRenewCount() + 1);
+        Loan saved = loanRepository.saveAndFlush(loan);
+        log.info("Renewed loan id={} renewCount={} newDueDate={}",
+                saved.getId(), saved.getRenewCount(), saved.getDueDate());
+        return LoanResponse.from(saved);
     }
 
     @Override
