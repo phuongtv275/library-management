@@ -1,11 +1,16 @@
 name: CD - Push GHCR & Deploy to Staging
 
 on:
-  workflow_run:
-    workflows: ["CI - Build, Test & Security Scan"]
-    types: [completed]
+  push:
     branches: ["develop"]
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
   workflow_dispatch:
+
+concurrency:
+  group: cd-staging
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -14,9 +19,6 @@ permissions:
 jobs:
   prepare:
     name: Prepare Release Metadata
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
     outputs:
       target_sha: ${{ steps.meta.outputs.target_sha }}
@@ -26,16 +28,9 @@ jobs:
       - name: Compute immutable tag and GHCR owner
         id: meta
         env:
-          EVENT_NAME: ${{ github.event_name }}
-          RUN_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
-          GITHUB_SHA_VAL: ${{ github.sha }}
+          TARGET_SHA: ${{ github.sha }}
           REPO_OWNER: ${{ github.repository_owner }}
         run: |
-          if [[ "${EVENT_NAME}" == "workflow_run" ]]; then
-            TARGET_SHA="${RUN_HEAD_SHA}"
-          else
-            TARGET_SHA="${GITHUB_SHA_VAL}"
-          fi
           SHORT_SHA="${TARGET_SHA:0:7}"
           GHCR_OWNER="$(echo "${REPO_OWNER}" | tr '[:upper:]' '[:lower:]')"
           echo "target_sha=${TARGET_SHA}" >> "${GITHUB_OUTPUT}"
