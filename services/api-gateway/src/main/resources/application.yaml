@@ -1,0 +1,52 @@
+server:
+  port: ${SERVER_PORT:8080}
+
+spring:
+  application:
+    name: api-gateway
+  cloud:
+    gateway:
+      server:
+        webflux:
+          routes:
+            - id: catalog-service
+              uri: ${CATALOG_SERVICE_URL:http://catalog-service:8081}
+              predicates:
+                - Path=/api/v1/books/**,/api/v1/authors/**,/api/v1/categories/**
+            - id: member-service
+              uri: ${MEMBER_SERVICE_URL:http://member-service:8082}
+              predicates:
+                - Path=/api/v1/members/**
+            - id: circulation-service
+              uri: ${CIRCULATION_SERVICE_URL:http://circulation-service:8083}
+              predicates:
+                - Path=/api/v1/loans/**
+            - id: inventory-service
+              uri: ${INVENTORY_SERVICE_URL:http://inventory-service:8084}
+              predicates:
+                - Path=/api/v1/copies/**,/api/v1/inventory/**
+            - id: fine-service
+              uri: ${FINE_SERVICE_URL:http://fine-service:8085}
+              predicates:
+                - Path=/api/v1/fines/**
+            - id: notification-service
+              uri: ${NOTIFICATION_SERVICE_URL:http://notification-service:8086}
+              predicates:
+                - Path=/api/v1/notifications/**
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: always
+  metrics:
+    tags:
+      application: ${spring.application.name}
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true

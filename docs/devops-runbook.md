@@ -71,7 +71,7 @@ echo "vm.max_map_count=262144" | sudo tee -a /etc/sysctl.conf
 
 ### Bước 3: Thiết lập tường lửa (UFW)
 
-Chỉ mở các cổng thực sự cần thiết; tuyệt đối không mở `5432` (PostgreSQL), `9092` (Kafka), `9200` (Elasticsearch) hay `8081–8086` ra Internet:
+Chỉ mở các cổng thực sự cần thiết qua Nginx reverse proxy cài trực tiếp trên host Ubuntu (`80/443`, `22`); tuyệt đối không mở `5432` (PostgreSQL), `9092` (Kafka), `9200` (Elasticsearch) hay `8081–8086` ra Internet. Trong `docker-compose.prod.yml`, các cổng `8080`, `3000`, `5601` chỉ bind vào `127.0.0.1` để Nginx host proxy vào:
 
 ```bash
 sudo ufw allow 22/tcp       # SSH
@@ -115,9 +115,10 @@ docker compose --env-file .env \
   -f infra/docker/docker-compose.base.yml \
   -f infra/docker/docker-compose.local.yml up -d --build
 
-# 3. Khởi chạy cụm Monitoring & Logging (Prometheus, Grafana, Alertmanager, EFK)
+# 3. Khởi chạy cụm Monitoring & Logging theo Docker Compose profiles (chọn monitoring, logging hoặc cả hai)
 docker compose --env-file .env \
-  -f infra/docker/docker-compose.observability.yml up -d
+  -f infra/docker/docker-compose.observability.yml \
+  --profile monitoring --profile logging up -d
 
 # 4. Kiểm tra trạng thái container (toàn bộ phải healthy)
 docker compose -f infra/docker/docker-compose.base.yml ps
@@ -125,7 +126,7 @@ docker compose -f infra/docker/docker-compose.base.yml ps
 
 ### 3.2. Triển khai trên Linux Server (Tự động & Thủ công)
 
-* **Triển khai tự động (Mặc định)**: Khi Pull Request được merge vào `main` và CI pass, `.github/workflows/cd-deploy.yml` sẽ tự động đẩy image gắn tag `sha-<7chars>` lên GHCR, đồng bộ thư mục `infra/` sang `/opt/library-management/infra/` và gọi `deploy.sh`.
+* **Triển khai tự động (Staging — Mặc định)**: Khi Pull Request được merge vào `develop` và CI pass, `.github/workflows/cd-deploy.yml` sẽ tự động đẩy image gắn tag `sha-<7chars>` lên GHCR, đồng bộ thư mục `infra/` sang `/opt/library-management/infra/` và gọi `deploy.sh` (nhánh `main` tạm thời chỉ chạy CI). Repo đang ở chế độ **Public** nên server không cần `GHCR_READ_TOKEN`.
 * **Triển khai thủ công một phiên bản cụ thể trên Server**:
 
 ```bash

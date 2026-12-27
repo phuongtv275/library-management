@@ -1,0 +1,14 @@
+.git
+.github
+.idea
+.agents
+.superpowers
+.gradle
+**/build
+docs
+infra
+*.md
+.env
+.env.*
+backups
+*.log
