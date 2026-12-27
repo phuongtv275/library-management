@@ -23,11 +23,14 @@ Toàn bộ cấu hình vận hành được đặt tập trung tại `/opt/libra
 ├── .current_tag            # Lưu tag bất biến đang hoạt động (ví dụ: sha-a1b2c3d)
 ├── .previous_tag           # Lưu tag ổn định ngay trước đó để rollback tức thì
 ├── .deploy_history         # Nhật ký lịch sử các lần deploy/rollback kèm timestamp
+├── backups/                # Thư mục lưu file sao lưu PostgreSQL định kỳ
 └── infra/                  # Đồng bộ tự động từ thư mục infra/ trong GitHub repo
     ├── docker/
+    ├── nginx/
     ├── monitoring/
     ├── logging/
-    └── scripts/
+    ├── scripts/
+    └── vps/
 ```
 
 ### 1.3. Danh sách Secrets & Biến môi trường
@@ -35,11 +38,12 @@ Toàn bộ cấu hình vận hành được đặt tập trung tại `/opt/libra
 | Nơi lưu trữ | Tên biến / Secret | Mục đích |
 | :--- | :--- | :--- |
 | GitHub Actions Secrets | `SERVER_HOST` | Địa chỉ IP hoặc domain của Linux Server |
-| GitHub Actions Secrets | `SERVER_USER` | User Linux dùng để deploy (khuyến nghị `deploy`, không dùng `root`) |
-| GitHub Actions Secrets | `SERVER_SSH_KEY` | Private SSH key tương ứng với `authorized_keys` của user `deploy` |
-| GitHub Actions Secrets | `GHCR_READ_TOKEN` | Token chỉ đọc (`read:packages`) dùng khi kéo image trên server (nếu repo private) |
+| GitHub Actions Secrets | `SERVER_USER` | User Linux dùng để deploy (ví dụ `phuongtv`, không dùng `root`) |
+| GitHub Actions Secrets | `SERVER_SSH_KEY` | Private SSH key tương ứng với `authorized_keys` của user deploy |
+| GitHub Actions Secrets | `GHCR_READ_TOKEN` | Chỉ cần nếu repo/image để chế độ **private** (repo `phuongtv275/library-management` đang **Public** nên không cần) |
 | Server `.env` (`chmod 600`) | `POSTGRES_PASSWORD`, `CATALOG_DB_PASS`, ... | Mật khẩu PostgreSQL và 6 user DB độc lập |
-| Server `.env` (`chmod 600`) | `CLUSTER_ID`, `KAFKA_HEAP_OPTS` | Cấu hình cụm Apache Kafka KRaft và giới hạn JVM heap |
+| Server `.env` (`chmod 600`) | `CLUSTER_ID`, `KAFKA_HEAP_OPTS="-Xms256m -Xmx384m"` | Cấu hình cụm Apache Kafka KRaft và giới hạn JVM heap (bọc ngoặc kép để an toàn khi đọc bằng Bash) |
+| Server `.env` (`chmod 600`) | `OBSERVABILITY_PROFILES` | Profile Compose tự động bật trong `deploy.sh`: `monitoring,logging` (mặc định), `monitoring`, `logging`, hoặc `none` |
 | Server `.env` (`chmod 600`) | `GRAFANA_ADMIN_USER`, `GRAFANA_ADMIN_PASSWORD` | Tài khoản quản trị Grafana |
 | Server `.env` (`chmod 600`) | `ALERTMANAGER_WEBHOOK_URL` | Webhook Discord/Telegram/Slack nhận cảnh báo từ Alertmanager |
 
@@ -47,17 +51,32 @@ Toàn bộ cấu hình vận hành được đặt tập trung tại `/opt/libra
 
 ## 2. Thiết lập Linux Server từ Đầu (Day-0 Provisioning)
 
-Thực hiện một lần duy nhất khi chuẩn bị máy chủ Linux mới:
+Thực hiện một lần duy nhất khi chuẩn bị máy chủ Ubuntu mới (22.04/24.04).
 
-### Bước 1: Tạo user `deploy` và cài Docker
+### Cách khuyến nghị: Chạy script tự động `infra/vps/initial-script.sh`
+
+Đăng nhập bằng `root` và chạy script idempotent có sẵn trong repo:
 
 ```bash
-# Tạo user deploy và cấp quyền docker
-sudo adduser --disabled-password --gecos "" deploy
-sudo usermod -aG docker deploy
+bash infra/vps/initial-script.sh
 
-# Cài đặt công cụ hỗ trợ smoke test và đồng bộ file
-sudo apt-get update && sudo apt-get install -y curl jq rsync
+# Hoặc truyền luôn Public Key của GitHub Actions & dung lượng Swap
+SWAP_SIZE=4G DEPLOY_SSH_PUBKEY="ssh-ed25519 AAAA... github-actions-deploy" bash infra/vps/initial-script.sh
+```
+
+Script tự động thực hiện đủ các bước: cài Docker Engine/Compose, Nginx, Certbot, `rsync`, `jq`, `ufw`; tạo user `phuongtv` (`sudo,docker`); chuẩn bị `~/.ssh/authorized_keys`; tạo `/opt/library-management/backups`; đặt `vm.max_map_count=262144` (`/etc/sysctl.d/99-elasticsearch.conf`); tạo Swap `4G` (`vm.swappiness=10`); bật Nginx & cấu hình UFW chỉ mở `OpenSSH`, `80/tcp`, `443/tcp`.
+
+### Chi tiết các bước thủ công tương ứng (tham khảo)
+
+### Bước 1: Tạo user `phuongtv` và cài Docker
+
+```bash
+# Tạo user phuongtv và cấp quyền docker
+sudo adduser --disabled-password --gecos "" phuongtv
+sudo usermod -aG sudo,docker phuongtv
+
+# Cài đặt công cụ hỗ trợ smoke test, đồng bộ file và Nginx
+sudo apt-get update && sudo apt-get install -y curl jq rsync nginx certbot python3-certbot-nginx
 ```
 
 ### Bước 2: Cấu hình nhân Linux cho Elasticsearch (Bắt buộc)
@@ -66,39 +85,50 @@ Elasticsearch yêu cầu `vm.max_map_count` tối thiểu `262144`; nếu thiế
 
 ```bash
 sudo sysctl -w vm.max_map_count=262144
-echo "vm.max_map_count=262144" | sudo tee -a /etc/sysctl.conf
+echo "vm.max_map_count=262144" | sudo tee /etc/sysctl.d/99-elasticsearch.conf >/dev/null
+sudo sysctl --system
 ```
 
 ### Bước 3: Thiết lập tường lửa (UFW)
 
-Chỉ mở các cổng thực sự cần thiết qua Nginx reverse proxy cài trực tiếp trên host Ubuntu (`80/443`, `22`); tuyệt đối không mở `5432` (PostgreSQL), `9092` (Kafka), `9200` (Elasticsearch) hay `8081–8086` ra Internet. Trong `docker-compose.prod.yml`, các cổng `8080`, `3000`, `5601` chỉ bind vào `127.0.0.1` để Nginx host proxy vào:
+Chỉ mở các cổng thực sự cần thiết qua Nginx reverse proxy cài trực tiếp trên host Ubuntu (`22`, `80`, `443`); tuyệt đối không mở `5432` (PostgreSQL), `9092` (Kafka), `9200` (Elasticsearch), `8080`, `3000`, `5601` hay `8081–8086` ra Internet. Trong `docker-compose.prod.yml` và `docker-compose.observability.yml`, các cổng `8080`, `3000`, `5601`, `9090`, `9093`, `24224` chỉ bind vào `127.0.0.1`:
 
 ```bash
-sudo ufw allow 22/tcp       # SSH
-sudo ufw allow 8080/tcp     # API Gateway (hoặc 80/443 nếu đi qua Nginx)
-sudo ufw allow 3000/tcp     # Grafana (khuyến nghị giới hạn IP khi lên production)
-sudo ufw allow 5601/tcp     # Kibana (khuyến nghị giới hạn IP khi lên production)
-sudo ufw enable
-sudo ufw status
+sudo ufw default deny incoming
+sudo ufw default allow outgoing
+sudo ufw allow OpenSSH
+sudo ufw allow 80/tcp
+sudo ufw allow 443/tcp
+sudo ufw --force enable
+sudo ufw status verbose
 ```
 
-### Bước 4: Chuẩn bị thư mục, SSH Key và đăng nhập GHCR
+### Bước 4: Chuẩn bị thư mục, SSH Key & Truy cập UI
 
 ```bash
-sudo mkdir -p /opt/library-management
-sudo chown -R deploy:deploy /opt/library-management
+sudo mkdir -p /opt/library-management/backups
+sudo chown -R phuongtv:phuongtv /opt/library-management
 
-# Chuyển sang user deploy
-sudo su - deploy
+# Chuyển sang user phuongtv
+su - phuongtv
 mkdir -p ~/.ssh && chmod 700 ~/.ssh
-# Dán Public Key vào ~/.ssh/authorized_keys rồi đặt chmod 600 ~/.ssh/authorized_keys
+# Dán Public Key (chiều GitHub Actions -> VPS) vào ~/.ssh/authorized_keys rồi đặt chmod 600 ~/.ssh/authorized_keys
 
-# Tạo file .env từ .env.example và điền giá trị thật
+# Tạo file .env từ mẫu (repo Public có thể tải trực tiếp không cần git clone)
+curl -fsSL https://raw.githubusercontent.com/phuongtv275/library-management/develop/.env.example -o /opt/library-management/.env
 chmod 600 /opt/library-management/.env
+nano /opt/library-management/.env
 
-# Đăng nhập GHCR (nếu image ở chế độ private)
-echo "<GHCR_READ_TOKEN>" | docker login ghcr.io -u <GITHUB_USERNAME> --password-stdin
+# Chỉ cần đăng nhập GHCR nếu image ở chế độ private
+# echo "<GHCR_READ_TOKEN>" | docker login ghcr.io -u <GITHUB_USERNAME> --password-stdin
 ```
+
+**Truy cập các UI nội bộ trên VPS**:
+- **SSH Tunnel (nhanh, an toàn cho Staging/Demo)**:
+  ```bash
+  ssh -N -L 3000:127.0.0.1:3000 -L 5601:127.0.0.1:5601 -L 9090:127.0.0.1:9090 -L 9093:127.0.0.1:9093 phuongtv@<SERVER_IP>
+  ```
+- **Nginx trên host Ubuntu**: dùng mẫu `infra/nginx/library-management.conf` đặt tại `/etc/nginx/sites-available/library-management.conf` (chặn `/internal/` bằng `403`), reload bằng `sudo nginx -t && sudo systemctl reload nginx`.
 
 ---
 
@@ -126,7 +156,7 @@ docker compose -f infra/docker/docker-compose.base.yml ps
 
 ### 3.2. Triển khai trên Linux Server (Tự động & Thủ công)
 
-* **Triển khai tự động (Staging — Mặc định)**: Khi Pull Request được merge vào `develop` và CI pass, `.github/workflows/cd-deploy.yml` sẽ tự động đẩy image gắn tag `sha-<7chars>` lên GHCR, đồng bộ thư mục `infra/` sang `/opt/library-management/infra/` và gọi `deploy.sh` (nhánh `main` tạm thời chỉ chạy CI). Repo đang ở chế độ **Public** nên server không cần `GHCR_READ_TOKEN`.
+* **Triển khai tự động (Staging — Mặc định)**: Khi PR được merge (`push`) vào `develop` (bỏ qua thay đổi `docs/**` và `**/*.md`), `.github/workflows/cd-deploy.yml` chạy thẳng (không chạy lại CI trùng lặp), đẩy đồng bộ cả 7 image gắn tag bất biến `sha-<7chars>` lên GHCR, `rsync` thư mục `infra/` sang `/opt/library-management/infra/` và gọi `deploy.sh`. Sau khi app deploy + smoke test PASS, `deploy.sh` tự động `up -d` cụm observability theo biến `OBSERVABILITY_PROFILES` và reload Prometheus (`/-/reload`). Repo đang ở chế độ **Public** nên server không cần `GHCR_READ_TOKEN`. (Nhánh `main` tạm thời chỉ chạy full CI, chưa tự động deploy Production.)
 * **Triển khai thủ công một phiên bản cụ thể trên Server**:
 
 ```bash
@@ -139,8 +169,8 @@ cd /opt/library-management
 Script `infra/scripts/smoke-test.sh` tự động chạy ngay sau bước `docker compose up -d` và kiểm tra:
 
 1. Endpoint `/actuator/health/readiness` của `api-gateway` và toàn bộ 6 microservices trả về HTTP `200` với `"status": "UP"` (chờ tối đa 90 giây).
-2. Gửi request kiểm thử thực qua Gateway (`GET http://localhost:8080/api/v1/books`) kèm header `X-Correlation-Id: smoke-<IMAGE_TAG>`, kiểm tra HTTP `200` và xác nhận response trả về đúng `X-Correlation-Id`.
-3. Kiểm tra Prometheus targets (`http://localhost:9090/api/v1/targets`) không có target ứng dụng nào ở trạng thái `down`.
+2. Gửi request kiểm thử thực qua Gateway (`GET http://127.0.0.1:8080/api/v1/books`) kèm header `X-Correlation-Id: smoke-<IMAGE_TAG>`, kiểm tra HTTP `200`, xác nhận response trả về đúng `X-Correlation-Id` và JSON hợp lệ.
+3. Nếu Prometheus đang chạy trên `http://127.0.0.1:9090`, chờ tối đa 30 giây (poll mỗi 5 giây) để xác nhận toàn bộ target `library-microservices` ở trạng thái `up`.
 
 ---
 
@@ -245,13 +275,13 @@ cat .deploy_history
   docker exec postgres pg_isready -U postgres
   docker exec postgres psql -U postgres -c "SELECT datname, count(*) FROM pg_stat_activity GROUP BY datname;"
   ```
-* **Kiểm tra dung lượng index Elasticsearch**:
+* **Kiểm tra dung lượng index Elasticsearch** (port `9200` được cô lập trong `library-monitoring-net`):
 
   ```bash
-  curl -s http://localhost:9200/_cat/indices/library-logs-*?v
+  docker exec elasticsearch curl -s 'http://localhost:9200/_cat/indices/library-logs-*?v'
   ```
 
-  (Nếu chưa kích hoạt ILM 7 ngày, có thể xóa thủ công các index cũ quá hạn để khôi phục ngay dung lượng đĩa).
+  (Container one-shot `efk-init` tự động tạo ILM policy 7 ngày `library-logs-7d-policy`, index template và Kibana Data View `library-logs-*` ngay khi cụm `logging` khởi chạy.)
 
 ### Playbook 4: Triển khai Nhầm Phiên bản Lỗi (Faulty Release)
 
