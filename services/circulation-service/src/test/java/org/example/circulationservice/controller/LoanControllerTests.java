@@ -7,6 +7,7 @@ import org.example.circulationservice.client.dto.ReserveCopyClientRequest;
 import org.example.circulationservice.client.dto.ReservedCopyClientResponse;
 import org.example.circulationservice.entity.Loan;
 import org.example.circulationservice.entity.LoanStatus;
+import org.example.circulationservice.producer.LoanEventProducer;
 import org.example.circulationservice.repository.IdempotencyKeyRepository;
 import org.example.circulationservice.repository.LoanRepository;
 import org.example.observability.CorrelationIdConstants;
@@ -61,6 +62,9 @@ class LoanControllerTests {
 
     @MockitoBean
     private InventoryClient inventoryClient;
+
+    @MockitoBean
+    private LoanEventProducer loanEventProducer;
 
     private MockMvc mockMvc;
 
@@ -237,5 +241,40 @@ class LoanControllerTests {
         mockMvc.perform(put("/api/v1/loans/invalid-uuid/renew"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.type").value("https://library.local/errors/bad-request"));
+    }
+
+    @Test
+    void returnsLoanAndRejectsDuplicateReturnOrMissing() throws Exception {
+        Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+        Instant due = now.plus(7, ChronoUnit.DAYS);
+        Instant simulatedReturn = due.plus(3, ChronoUnit.DAYS);
+        Loan activeLoan = loanRepository.saveAndFlush(Loan.builder()
+                .id(UUID.randomUUID())
+                .memberId(ACTIVE_MEMBER)
+                .bookId(BOOK_ID)
+                .copyId(COPY_ID)
+                .borrowedAt(now)
+                .dueDate(due)
+                .renewCount(0)
+                .status(LoanStatus.ACTIVE)
+                .build());
+
+        mockMvc.perform(post("/api/v1/loans/{loanId}/return", activeLoan.getId())
+                        .header(CorrelationIdConstants.CORRELATION_ID_HEADER, "ret-corr-1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"simulatedReturnedAt\":\"" + simulatedReturn + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(header().string(CorrelationIdConstants.CORRELATION_ID_HEADER, "ret-corr-1"))
+                .andExpect(jsonPath("$.status").value("RETURNED"))
+                .andExpect(jsonPath("$.returnedAt").value(simulatedReturn.toString()));
+
+        mockMvc.perform(post("/api/v1/loans/{loanId}/return", activeLoan.getId())
+                        .contentType(MediaType.APPLICATION_JSON))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.type").value("https://library.local/errors/state-conflict"));
+
+        mockMvc.perform(post("/api/v1/loans/{loanId}/return", UUID.randomUUID()))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.type").value("https://library.local/errors/resource-not-found"));
     }
 }

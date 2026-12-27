@@ -6,10 +6,13 @@ import org.example.circulationservice.entity.Loan;
 import org.example.circulationservice.entity.LoanStatus;
 import org.example.circulationservice.repository.IdempotencyKeyRepository;
 import org.example.circulationservice.repository.LoanRepository;
+import org.example.observability.exception.LibraryErrorCode;
+import org.example.observability.exception.LibraryException;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -42,5 +45,28 @@ public class LoanTxManager {
         if (!idempotencyKeyRepository.existsById(idempotencyKey.getIdempotencyKey())) {
             idempotencyKeyRepository.saveAndFlush(idempotencyKey);
         }
+    }
+
+    @Transactional(readOnly = true, propagation = Propagation.REQUIRES_NEW)
+    public Optional<Loan> findLoanById(UUID loanId) {
+        return loanRepository.findById(loanId);
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public Loan markLoanReturned(UUID loanId, Instant returnedAt) {
+        Loan loan = loanRepository.findByIdForUpdate(loanId)
+                .orElseThrow(() -> new LibraryException(
+                        LibraryErrorCode.RESOURCE_NOT_FOUND,
+                        "Loan " + loanId + " was not found."
+                ));
+        if (loan.getStatus() != LoanStatus.ACTIVE) {
+            throw new LibraryException(
+                    LibraryErrorCode.STATE_CONFLICT,
+                    "Loan " + loanId + " has already been returned."
+            );
+        }
+        loan.setStatus(LoanStatus.RETURNED);
+        loan.setReturnedAt(returnedAt);
+        return loanRepository.saveAndFlush(loan);
     }
 }

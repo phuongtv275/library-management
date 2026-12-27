@@ -11,10 +11,13 @@ import org.example.circulationservice.client.dto.ReservedCopyClientResponse;
 import org.example.circulationservice.dto.CreateLoanRequest;
 import org.example.circulationservice.dto.LoanCreationResult;
 import org.example.circulationservice.dto.LoanResponse;
+import org.example.circulationservice.dto.ReturnLoanRequest;
 import org.example.circulationservice.entity.IdempotencyKey;
 import org.example.circulationservice.entity.Loan;
 import org.example.circulationservice.entity.LoanStatus;
 import org.example.circulationservice.metrics.CirculationMetrics;
+import org.example.circulationservice.producer.LoanEventProducer;
+import org.example.circulationservice.producer.LoanReturnedEvent;
 import org.example.circulationservice.repository.LoanRepository;
 import org.example.circulationservice.service.LoanService;
 import org.example.circulationservice.service.LoanTxManager;
@@ -55,6 +58,7 @@ public class LoanServiceImpl implements LoanService {
     private final MemberClient memberClient;
     private final InventoryClient inventoryClient;
     private final CirculationMetrics circulationMetrics;
+    private final LoanEventProducer loanEventProducer;
     private final ObjectMapper objectMapper;
     private final Clock clock;
 
@@ -179,6 +183,63 @@ public class LoanServiceImpl implements LoanService {
         Loan saved = loanRepository.saveAndFlush(loan);
         log.info("Renewed loan id={} renewCount={} newDueDate={}",
                 saved.getId(), saved.getRenewCount(), saved.getDueDate());
+        return LoanResponse.from(saved);
+    }
+
+    @Override
+    public LoanResponse returnLoan(UUID loanId, ReturnLoanRequest request) {
+        Loan existing = loanTxManager.findLoanById(loanId)
+                .orElseThrow(() -> new LibraryException(
+                        LibraryErrorCode.RESOURCE_NOT_FOUND,
+                        "Loan " + loanId + " was not found."
+                ));
+
+        if (existing.getStatus() != LoanStatus.ACTIVE) {
+            throw new LibraryException(
+                    LibraryErrorCode.STATE_CONFLICT,
+                    "Loan " + loanId + " has already been returned."
+            );
+        }
+
+        Instant returnedAt = (request != null && request.simulatedReturnedAt() != null)
+                ? request.simulatedReturnedAt()
+                : Instant.now(clock);
+
+        // Release copy in inventory-service outside DB transaction
+        try {
+            inventoryClient.releaseCopy(existing.getCopyId());
+        } catch (FeignException ex) {
+            log.error("Failed to release copyId={} for loanId={}: status={}",
+                    existing.getCopyId(), loanId, ex.status(), ex);
+            throw new LibraryException(
+                    LibraryErrorCode.UPSTREAM_UNAVAILABLE,
+                    "Inventory service is currently unavailable. Please retry return.",
+                    ex
+            );
+        }
+
+        Loan saved = loanTxManager.markLoanReturned(loanId, returnedAt);
+        circulationMetrics.incrementLoansReturned();
+        log.info("Returned loan id={} memberId={} copyId={} dueDate={} returnedAt={}",
+                saved.getId(), saved.getMemberId(), saved.getCopyId(), saved.getDueDate(), saved.getReturnedAt());
+
+        LoanReturnedEvent event = new LoanReturnedEvent(
+                UUID.randomUUID(),
+                "LOAN_RETURNED",
+                Instant.now(clock),
+                saved.getId(),
+                saved.getMemberId(),
+                saved.getCopyId(),
+                saved.getDueDate(),
+                saved.getReturnedAt()
+        );
+        try {
+            loanEventProducer.publishLoanReturned(event);
+        } catch (RuntimeException ex) {
+            log.error("Loan returned in DB but failed to publish LOAN_RETURNED eventId={} loanId={}",
+                    event.eventId(), saved.getId(), ex);
+        }
+
         return LoanResponse.from(saved);
     }
 

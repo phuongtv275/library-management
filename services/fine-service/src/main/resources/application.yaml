@@ -8,10 +8,22 @@ spring:
     url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:fine_db}
     username: ${DB_USER:fine_user}
     password: ${DB_PASSWORD:}
+  sql:
+    init:
+      mode: ${SQL_INIT_MODE:always}
   jpa:
     open-in-view: false
     hibernate:
       ddl-auto: ${JPA_DDL_AUTO:none}
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+
+fine:
+  kafka:
+    consumer-group: fine-service-group
+    topics:
+      loan-returned: library.loan.returned
+      fine-created: library.fine.created
 
 management:
   endpoints:
