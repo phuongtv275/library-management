@@ -72,9 +72,19 @@ echo "  [OK] GET /api/v1/books -> HTTP 200, X-Correlation-Id=${ECHOED_CORR}"
 
 echo "==> [Smoke Test] Checking Prometheus targets (if running)..."
 if curl -fsS "${PROMETHEUS_URL}/-/ready" >/dev/null 2>&1; then
-    DOWN_TARGETS="$(curl -fsS "${PROMETHEUS_URL}/api/v1/targets" | jq -r '.data.activeTargets[] | select(.labels.job=="library-microservices" and .health != "up") | .labels.instance')"
+    PROM_TIMEOUT=30
+    PROM_ELAPSED=0
+    DOWN_TARGETS=""
+    while (( PROM_ELAPSED < PROM_TIMEOUT )); do
+        DOWN_TARGETS="$(curl -fsS "${PROMETHEUS_URL}/api/v1/targets" | jq -r '.data.activeTargets[] | select(.labels.job=="library-microservices" and .health != "up") | .labels.instance')"
+        if [[ -z "${DOWN_TARGETS}" ]]; then
+            break
+        fi
+        sleep 5
+        PROM_ELAPSED=$(( PROM_ELAPSED + 5 ))
+    done
     if [[ -n "${DOWN_TARGETS}" ]]; then
-        echo "  [FAIL] Prometheus reports down targets: ${DOWN_TARGETS}" >&2
+        echo "  [FAIL] Prometheus reports down targets after ${PROM_TIMEOUT}s: ${DOWN_TARGETS}" >&2
         exit 1
     fi
     echo "  [OK] All Prometheus library-microservices targets are UP"
