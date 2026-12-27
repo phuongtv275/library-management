@@ -1,10 +1,13 @@
 package org.example.inventoryservice.service;
 
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.example.inventoryservice.dto.BookAvailabilityResponse;
 import org.example.inventoryservice.dto.BookCopyResponse;
 import org.example.inventoryservice.dto.CreateCopyRequest;
+import org.example.inventoryservice.dto.ReservedCopyResponse;
 import org.example.inventoryservice.entity.BookCopy;
 import org.example.inventoryservice.entity.CopyStatus;
+import org.example.inventoryservice.metrics.InventoryMetrics;
 import org.example.inventoryservice.repository.BookCopyRepository;
 import org.example.inventoryservice.service.impl.InventoryServiceImpl;
 import org.example.observability.exception.LibraryErrorCode;
@@ -19,6 +22,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -34,12 +38,15 @@ class InventoryServiceTests {
     @Mock
     private BookCopyRepository bookCopyRepository;
 
+    private SimpleMeterRegistry meterRegistry;
     private InventoryService inventoryService;
 
     @BeforeEach
     void setUp() {
+        meterRegistry = new SimpleMeterRegistry();
+        InventoryMetrics metrics = new InventoryMetrics(meterRegistry);
         Clock fixedClock = Clock.fixed(FIXED_NOW, ZoneOffset.UTC);
-        inventoryService = new InventoryServiceImpl(bookCopyRepository, fixedClock);
+        inventoryService = new InventoryServiceImpl(bookCopyRepository, metrics, fixedClock);
     }
 
     @Test
@@ -106,5 +113,63 @@ class InventoryServiceTests {
         BookAvailabilityResponse empty = inventoryService.getBookAvailability(unknownBookId);
         assertThat(empty.totalCopies()).isZero();
         assertThat(empty.availableCopies()).isZero();
+    }
+
+    @Test
+    void reserveMarksCopyBorrowedOrIncrementsConflictMetric() {
+        UUID bookId = UUID.randomUUID();
+        UUID copyId = UUID.randomUUID();
+        BookCopy available = BookCopy.builder()
+                .id(copyId)
+                .bookId(bookId)
+                .copyCode("CA-001")
+                .status(CopyStatus.AVAILABLE)
+                .version(0L)
+                .updatedAt(FIXED_NOW)
+                .build();
+        when(bookCopyRepository.findFirstAvailableForUpdateSkipLocked(bookId)).thenReturn(Optional.of(available));
+        when(bookCopyRepository.saveAndFlush(any(BookCopy.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        ReservedCopyResponse reserved = inventoryService.reserveAvailableCopy(bookId);
+        assertThat(reserved.copyId()).isEqualTo(copyId);
+        assertThat(reserved.status()).isEqualTo(CopyStatus.BORROWED);
+
+        when(bookCopyRepository.findFirstAvailableForUpdateSkipLocked(bookId)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> inventoryService.reserveAvailableCopy(bookId))
+                .isInstanceOf(LibraryException.class)
+                .extracting(ex -> ((LibraryException) ex).getErrorCode())
+                .isEqualTo(LibraryErrorCode.OUT_OF_STOCK);
+        assertThat(meterRegistry.counter("library.inventory.reserve.conflicts").count()).isEqualTo(1.0);
+    }
+
+    @Test
+    void releaseTransitionsBorrowedToAvailableAndGuardsInvalidStates() {
+        UUID copyId = UUID.randomUUID();
+        BookCopy borrowed = BookCopy.builder()
+                .id(copyId)
+                .bookId(UUID.randomUUID())
+                .copyCode("CA-001")
+                .status(CopyStatus.BORROWED)
+                .version(1L)
+                .updatedAt(FIXED_NOW)
+                .build();
+        when(bookCopyRepository.findById(copyId)).thenReturn(Optional.of(borrowed));
+        when(bookCopyRepository.saveAndFlush(any(BookCopy.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        BookCopyResponse released = inventoryService.releaseCopy(copyId);
+        assertThat(released.status()).isEqualTo(CopyStatus.AVAILABLE);
+
+        when(bookCopyRepository.findById(copyId)).thenReturn(Optional.of(borrowed));
+        assertThatThrownBy(() -> inventoryService.releaseCopy(copyId))
+                .isInstanceOf(LibraryException.class)
+                .extracting(ex -> ((LibraryException) ex).getErrorCode())
+                .isEqualTo(LibraryErrorCode.STATE_CONFLICT);
+
+        UUID missingId = UUID.randomUUID();
+        when(bookCopyRepository.findById(missingId)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> inventoryService.releaseCopy(missingId))
+                .isInstanceOf(LibraryException.class)
+                .extracting(ex -> ((LibraryException) ex).getErrorCode())
+                .isEqualTo(LibraryErrorCode.RESOURCE_NOT_FOUND);
     }
 }

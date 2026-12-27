@@ -8,6 +8,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 
 import java.time.Instant;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -39,6 +40,15 @@ class BookCopyRepositoryTests {
     void existsByCopyCodeIgnoreCaseDetectsDuplicate() {
         assertThat(bookCopyRepository.existsByCopyCodeIgnoreCase("ej-001")).isTrue();
         assertThat(bookCopyRepository.existsByCopyCodeIgnoreCase("EJ-999")).isFalse();
+    }
+
+    @Test
+    void findsFirstAvailableCopyForUpdateSkipLocked() {
+        Optional<BookCopy> found = bookCopyRepository.findFirstAvailableForUpdateSkipLocked(BOOK_2_ID);
+        assertThat(found).isPresent();
+        assertThat(found.get().getCopyCode()).isEqualTo("EJ-001");
+
+        assertThat(bookCopyRepository.findFirstAvailableForUpdateSkipLocked(UUID.randomUUID())).isEmpty();
     }
 
     private BookCopy copy(UUID id, UUID bookId, String code, CopyStatus status) {

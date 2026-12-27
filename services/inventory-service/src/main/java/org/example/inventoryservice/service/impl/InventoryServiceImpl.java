@@ -5,8 +5,10 @@ import lombok.extern.slf4j.Slf4j;
 import org.example.inventoryservice.dto.BookAvailabilityResponse;
 import org.example.inventoryservice.dto.BookCopyResponse;
 import org.example.inventoryservice.dto.CreateCopyRequest;
+import org.example.inventoryservice.dto.ReservedCopyResponse;
 import org.example.inventoryservice.entity.BookCopy;
 import org.example.inventoryservice.entity.CopyStatus;
+import org.example.inventoryservice.metrics.InventoryMetrics;
 import org.example.inventoryservice.repository.BookCopyRepository;
 import org.example.inventoryservice.service.InventoryService;
 import org.example.observability.exception.LibraryErrorCode;
@@ -25,6 +27,7 @@ import java.util.UUID;
 public class InventoryServiceImpl implements InventoryService {
 
     private final BookCopyRepository bookCopyRepository;
+    private final InventoryMetrics inventoryMetrics;
     private final Clock clock;
 
     @Override
@@ -66,5 +69,48 @@ public class InventoryServiceImpl implements InventoryService {
         long total = bookCopyRepository.countByBookId(bookId);
         long available = bookCopyRepository.countByBookIdAndStatus(bookId, CopyStatus.AVAILABLE);
         return new BookAvailabilityResponse(bookId, total, available);
+    }
+
+    @Override
+    @Transactional
+    public ReservedCopyResponse reserveAvailableCopy(UUID bookId) {
+        BookCopy copy = bookCopyRepository.findFirstAvailableForUpdateSkipLocked(bookId)
+                .orElseThrow(() -> {
+                    inventoryMetrics.incrementReserveConflicts();
+                    log.warn("No available copy to reserve for bookId={}", bookId);
+                    return new LibraryException(
+                            LibraryErrorCode.OUT_OF_STOCK,
+                            "Book " + bookId + " currently has 0 available copies."
+                    );
+                });
+
+        copy.setStatus(CopyStatus.BORROWED);
+        copy.setUpdatedAt(Instant.now(clock));
+        BookCopy saved = bookCopyRepository.saveAndFlush(copy);
+        log.info("Reserved book copy id={} copyCode={} bookId={}", saved.getId(), saved.getCopyCode(), saved.getBookId());
+        return ReservedCopyResponse.from(saved);
+    }
+
+    @Override
+    @Transactional
+    public BookCopyResponse releaseCopy(UUID copyId) {
+        BookCopy copy = bookCopyRepository.findById(copyId)
+                .orElseThrow(() -> new LibraryException(
+                        LibraryErrorCode.RESOURCE_NOT_FOUND,
+                        "Book copy " + copyId + " was not found."
+                ));
+
+        if (copy.getStatus() != CopyStatus.BORROWED) {
+            throw new LibraryException(
+                    LibraryErrorCode.STATE_CONFLICT,
+                    "Book copy " + copyId + " is not currently borrowed (status=" + copy.getStatus() + ")."
+            );
+        }
+
+        copy.setStatus(CopyStatus.AVAILABLE);
+        copy.setUpdatedAt(Instant.now(clock));
+        BookCopy saved = bookCopyRepository.saveAndFlush(copy);
+        log.info("Released book copy id={} copyCode={} bookId={}", saved.getId(), saved.getCopyCode(), saved.getBookId());
+        return BookCopyResponse.from(saved);
     }
 }
