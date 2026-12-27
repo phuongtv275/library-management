@@ -11,10 +11,13 @@ import org.example.circulationservice.client.dto.ReservedCopyClientResponse;
 import org.example.circulationservice.dto.CreateLoanRequest;
 import org.example.circulationservice.dto.LoanCreationResult;
 import org.example.circulationservice.dto.LoanResponse;
+import org.example.circulationservice.dto.ReturnLoanRequest;
 import org.example.circulationservice.entity.IdempotencyKey;
 import org.example.circulationservice.entity.Loan;
 import org.example.circulationservice.entity.LoanStatus;
 import org.example.circulationservice.metrics.CirculationMetrics;
+import org.example.circulationservice.producer.LoanEventProducer;
+import org.example.circulationservice.producer.LoanReturnedEvent;
 import org.example.circulationservice.repository.LoanRepository;
 import org.example.circulationservice.service.impl.LoanServiceImpl;
 import org.example.observability.exception.LibraryErrorCode;
@@ -66,6 +69,9 @@ class LoanServiceTests {
     @Mock
     private InventoryClient inventoryClient;
 
+    @Mock
+    private LoanEventProducer loanEventProducer;
+
     private SimpleMeterRegistry meterRegistry;
     private LoanService loanService;
 
@@ -80,6 +86,7 @@ class LoanServiceTests {
                 memberClient,
                 inventoryClient,
                 metrics,
+                loanEventProducer,
                 objectMapper,
                 Clock.fixed(FIXED_NOW, ZoneOffset.UTC)
         );
@@ -325,6 +332,100 @@ class LoanServiceTests {
                 .isInstanceOf(LibraryException.class)
                 .extracting(ex -> ((LibraryException) ex).getErrorCode())
                 .isEqualTo(LibraryErrorCode.BUSINESS_RULE_VIOLATION);
+    }
+
+    @Test
+    void returnLoanReleasesCopyMarksReturnedPublishesEventAndIncrementsMetric() {
+        UUID loanId = UUID.randomUUID();
+        Instant due = FIXED_NOW.plus(7, ChronoUnit.DAYS);
+        Instant simulatedReturn = due.plus(3, ChronoUnit.DAYS);
+        Loan active = Loan.builder()
+                .id(loanId)
+                .memberId(MEMBER_ID)
+                .bookId(BOOK_ID)
+                .copyId(COPY_ID)
+                .borrowedAt(FIXED_NOW)
+                .dueDate(due)
+                .renewCount(0)
+                .status(LoanStatus.ACTIVE)
+                .build();
+        Loan returned = Loan.builder()
+                .id(loanId)
+                .memberId(MEMBER_ID)
+                .bookId(BOOK_ID)
+                .copyId(COPY_ID)
+                .borrowedAt(FIXED_NOW)
+                .dueDate(due)
+                .returnedAt(simulatedReturn)
+                .renewCount(0)
+                .status(LoanStatus.RETURNED)
+                .build();
+        when(loanTxManager.findLoanById(loanId)).thenReturn(Optional.of(active));
+        when(loanTxManager.markLoanReturned(loanId, simulatedReturn)).thenReturn(returned);
+
+        LoanResponse response = loanService.returnLoan(loanId, new ReturnLoanRequest(simulatedReturn));
+
+        assertThat(response.status()).isEqualTo(LoanStatus.RETURNED);
+        assertThat(response.returnedAt()).isEqualTo(simulatedReturn);
+        verify(inventoryClient).releaseCopy(COPY_ID);
+        assertThat(meterRegistry.counter("library.loans.returned").count()).isEqualTo(1.0);
+
+        ArgumentCaptor<LoanReturnedEvent> eventCaptor = ArgumentCaptor.forClass(LoanReturnedEvent.class);
+        verify(loanEventProducer).publishLoanReturned(eventCaptor.capture());
+        assertThat(eventCaptor.getValue().eventType()).isEqualTo("LOAN_RETURNED");
+        assertThat(eventCaptor.getValue().loanId()).isEqualTo(loanId);
+        assertThat(eventCaptor.getValue().dueDate()).isEqualTo(due);
+        assertThat(eventCaptor.getValue().returnedAt()).isEqualTo(simulatedReturn);
+    }
+
+    @Test
+    void returnLoanHandlesNotFoundAlreadyReturnedAndInventoryOutage() {
+        UUID missingId = UUID.randomUUID();
+        when(loanTxManager.findLoanById(missingId)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> loanService.returnLoan(missingId, null))
+                .isInstanceOf(LibraryException.class)
+                .extracting(ex -> ((LibraryException) ex).getErrorCode())
+                .isEqualTo(LibraryErrorCode.RESOURCE_NOT_FOUND);
+
+        UUID returnedId = UUID.randomUUID();
+        Loan returned = Loan.builder()
+                .id(returnedId)
+                .memberId(MEMBER_ID)
+                .bookId(BOOK_ID)
+                .copyId(COPY_ID)
+                .borrowedAt(FIXED_NOW)
+                .dueDate(FIXED_NOW.plus(7, ChronoUnit.DAYS))
+                .returnedAt(FIXED_NOW.plus(1, ChronoUnit.DAYS))
+                .status(LoanStatus.RETURNED)
+                .build();
+        when(loanTxManager.findLoanById(returnedId)).thenReturn(Optional.of(returned));
+        assertThatThrownBy(() -> loanService.returnLoan(returnedId, null))
+                .isInstanceOf(LibraryException.class)
+                .extracting(ex -> ((LibraryException) ex).getErrorCode())
+                .isEqualTo(LibraryErrorCode.STATE_CONFLICT);
+
+        UUID activeId = UUID.randomUUID();
+        Loan active = Loan.builder()
+                .id(activeId)
+                .memberId(MEMBER_ID)
+                .bookId(BOOK_ID)
+                .copyId(COPY_ID)
+                .borrowedAt(FIXED_NOW)
+                .dueDate(FIXED_NOW.plus(7, ChronoUnit.DAYS))
+                .status(LoanStatus.ACTIVE)
+                .build();
+        when(loanTxManager.findLoanById(activeId)).thenReturn(Optional.of(active));
+        Request feignReq = Request.create(Request.HttpMethod.POST, "http://inventory-service/internal", Collections.emptyMap(), null,
+                StandardCharsets.UTF_8, null);
+        org.mockito.Mockito.doThrow(new FeignException.ServiceUnavailable("down", feignReq, null, Collections.emptyMap()))
+                .when(inventoryClient).releaseCopy(COPY_ID);
+
+        assertThatThrownBy(() -> loanService.returnLoan(activeId, null))
+                .isInstanceOf(LibraryException.class)
+                .extracting(ex -> ((LibraryException) ex).getErrorCode())
+                .isEqualTo(LibraryErrorCode.UPSTREAM_UNAVAILABLE);
+        verify(loanTxManager, never()).markLoanReturned(any(), any());
+        verifyNoInteractions(loanEventProducer);
     }
 
     private String sha256(String input) throws Exception {

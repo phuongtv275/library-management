@@ -5,6 +5,7 @@ import lombok.RequiredArgsConstructor;
 import org.example.circulationservice.dto.CreateLoanRequest;
 import org.example.circulationservice.dto.LoanCreationResult;
 import org.example.circulationservice.dto.LoanResponse;
+import org.example.circulationservice.dto.ReturnLoanRequest;
 import org.example.circulationservice.service.LoanService;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -45,6 +46,14 @@ public class LoanController {
     @PutMapping("/{loanId}/renew")
     public ResponseEntity<LoanResponse> renewLoan(@PathVariable UUID loanId) {
         return ResponseEntity.ok(loanService.renewLoan(loanId));
+    }
+
+    @PostMapping("/{loanId}/return")
+    public ResponseEntity<LoanResponse> returnLoan(
+            @PathVariable UUID loanId,
+            @RequestBody(required = false) ReturnLoanRequest request
+    ) {
+        return ResponseEntity.ok(loanService.returnLoan(loanId, request));
     }
 
     @GetMapping
