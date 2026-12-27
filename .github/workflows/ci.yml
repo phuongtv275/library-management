@@ -29,7 +29,7 @@ jobs:
 
       - name: Detect path changes
         id: filter
-        if: github.event_name != 'workflow_dispatch'
+        if: github.event_name == 'pull_request'
         uses: dorny/paths-filter@v3
         with:
           filters: |
@@ -81,7 +81,7 @@ jobs:
           SELECTED=()
           RUN_COMMON="false"
 
-          if [[ "${EVENT_NAME}" == "workflow_dispatch" || "${SHARED}" == "true" ]]; then
+          if [[ "${EVENT_NAME}" != "pull_request" || "${SHARED}" == "true" ]]; then
             SELECTED=("${ALL_SERVICES[@]}")
             RUN_COMMON="true"
           else
