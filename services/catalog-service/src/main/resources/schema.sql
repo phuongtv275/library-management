@@ -1,0 +1,9 @@
+CREATE TABLE IF NOT EXISTS books (
+    id UUID PRIMARY KEY,
+    isbn VARCHAR(32) NOT NULL UNIQUE,
+    title VARCHAR(255) NOT NULL,
+    author VARCHAR(255) NOT NULL,
+    category VARCHAR(120) NOT NULL,
+    published_year INT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
