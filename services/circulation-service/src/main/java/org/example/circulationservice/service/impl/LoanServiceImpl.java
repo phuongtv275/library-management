@@ -11,12 +11,14 @@ import org.example.circulationservice.client.dto.ReservedCopyClientResponse;
 import org.example.circulationservice.dto.CreateLoanRequest;
 import org.example.circulationservice.dto.LoanCreationResult;
 import org.example.circulationservice.dto.LoanResponse;
+import org.example.circulationservice.dto.ReminderTriggerResponse;
 import org.example.circulationservice.dto.ReturnLoanRequest;
 import org.example.circulationservice.entity.IdempotencyKey;
 import org.example.circulationservice.entity.Loan;
 import org.example.circulationservice.entity.LoanStatus;
 import org.example.circulationservice.metrics.CirculationMetrics;
 import org.example.circulationservice.producer.LoanEventProducer;
+import org.example.circulationservice.producer.LoanReminderEvent;
 import org.example.circulationservice.producer.LoanReturnedEvent;
 import org.example.circulationservice.repository.LoanRepository;
 import org.example.circulationservice.service.LoanService;
@@ -52,6 +54,7 @@ public class LoanServiceImpl implements LoanService {
     private static final int RENEW_EXTENSION_DAYS = 7;
     private static final int MAX_RENEW_COUNT = 2;
     private static final int MAX_IDEMPOTENCY_KEY_LENGTH = 255;
+    private static final int MAX_REMINDER_WITHIN_DAYS = 365;
 
     private final LoanTxManager loanTxManager;
     private final LoanRepository loanRepository;
@@ -241,6 +244,60 @@ public class LoanServiceImpl implements LoanService {
         }
 
         return LoanResponse.from(saved);
+    }
+
+    @Override
+    public ReminderTriggerResponse triggerDueReminders(int withinDays) {
+        if (withinDays < 0 || withinDays > MAX_REMINDER_WITHIN_DAYS) {
+            throw new LibraryException(
+                    LibraryErrorCode.BAD_REQUEST,
+                    "Query parameter 'withinDays' must be between 0 and 365."
+            );
+        }
+
+        Instant now = Instant.now(clock);
+        Instant cutoff = now.plus(withinDays, ChronoUnit.DAYS);
+        List<Loan> candidates = loanTxManager.findActiveLoansDueBy(cutoff);
+
+        int dueSoonPublished = 0;
+        int overduePublished = 0;
+        for (Loan loan : candidates) {
+            if (loan.getDueDate().isBefore(now)) {
+                LoanReminderEvent event = new LoanReminderEvent(
+                        UUID.randomUUID(),
+                        "LOAN_OVERDUE",
+                        now,
+                        loan.getId(),
+                        loan.getMemberId(),
+                        loan.getDueDate()
+                );
+                try {
+                    loanEventProducer.publishLoanOverdue(event);
+                    overduePublished++;
+                } catch (RuntimeException ex) {
+                    log.error("Failed to publish LOAN_OVERDUE eventId={} loanId={}", event.eventId(), loan.getId(), ex);
+                }
+            } else {
+                LoanReminderEvent event = new LoanReminderEvent(
+                        UUID.randomUUID(),
+                        "LOAN_DUE_SOON",
+                        now,
+                        loan.getId(),
+                        loan.getMemberId(),
+                        loan.getDueDate()
+                );
+                try {
+                    loanEventProducer.publishLoanDueSoon(event);
+                    dueSoonPublished++;
+                } catch (RuntimeException ex) {
+                    log.error("Failed to publish LOAN_DUE_SOON eventId={} loanId={}", event.eventId(), loan.getId(), ex);
+                }
+            }
+        }
+
+        log.info("Triggered due reminders withinDays={} candidates={} dueSoonPublished={} overduePublished={}",
+                withinDays, candidates.size(), dueSoonPublished, overduePublished);
+        return new ReminderTriggerResponse(withinDays, dueSoonPublished, overduePublished, now);
     }
 
     @Override

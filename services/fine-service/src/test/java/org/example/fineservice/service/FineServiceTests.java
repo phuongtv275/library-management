@@ -2,6 +2,7 @@ package org.example.fineservice.service;
 
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.example.fineservice.consumer.LoanReturnedEventPayload;
+import org.example.fineservice.dto.FineResponse;
 import org.example.fineservice.entity.Fine;
 import org.example.fineservice.entity.FineStatus;
 import org.example.fineservice.metrics.FineMetrics;
@@ -10,6 +11,8 @@ import org.example.fineservice.producer.FineEventProducer;
 import org.example.fineservice.repository.FineRepository;
 import org.example.fineservice.repository.ProcessedEventRepository;
 import org.example.fineservice.service.impl.FineServiceImpl;
+import org.example.observability.exception.LibraryErrorCode;
+import org.example.observability.exception.LibraryException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -21,10 +24,12 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -141,5 +146,59 @@ class FineServiceTests {
         when(fineRepository.existsByLoanId(existingLoanId)).thenReturn(true);
         assertThat(fineService.processLoanReturned(dupLoan)).isEmpty();
         verifyNoInteractions(fineEventProducer);
+    }
+
+    @Test
+    void returnsFinesByMemberOrderedByCreatedAtDesc() {
+        UUID memberId = UUID.randomUUID();
+        Fine fine = Fine.builder()
+                .id(UUID.randomUUID())
+                .loanId(UUID.randomUUID())
+                .memberId(memberId)
+                .overdueDays(3)
+                .amount(new BigDecimal("15000.00"))
+                .status(FineStatus.UNPAID)
+                .createdAt(FIXED_NOW)
+                .build();
+        when(fineRepository.findByMemberIdOrderByCreatedAtDesc(memberId)).thenReturn(List.of(fine));
+
+        List<FineResponse> responses = fineService.getFinesByMember(memberId);
+
+        assertThat(responses).hasSize(1);
+        assertThat(responses.get(0).id()).isEqualTo(fine.getId());
+        assertThat(responses.get(0).amount()).isEqualByComparingTo(new BigDecimal("15000.00"));
+        assertThat(responses.get(0).status()).isEqualTo(FineStatus.UNPAID);
+    }
+
+    @Test
+    void paysUnpaidFineAndRejectsPaidOrMissingFine() {
+        UUID fineId = UUID.randomUUID();
+        Fine unpaid = Fine.builder()
+                .id(fineId)
+                .loanId(UUID.randomUUID())
+                .memberId(UUID.randomUUID())
+                .overdueDays(2)
+                .amount(new BigDecimal("10000.00"))
+                .status(FineStatus.UNPAID)
+                .createdAt(FIXED_NOW.minusSeconds(60))
+                .build();
+        when(fineRepository.findByIdForUpdate(fineId)).thenReturn(Optional.of(unpaid));
+        when(fineRepository.saveAndFlush(any(Fine.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        FineResponse paid = fineService.payFine(fineId);
+        assertThat(paid.status()).isEqualTo(FineStatus.PAID);
+        assertThat(paid.paidAt()).isEqualTo(FIXED_NOW);
+
+        assertThatThrownBy(() -> fineService.payFine(fineId))
+                .isInstanceOf(LibraryException.class)
+                .extracting(ex -> ((LibraryException) ex).getErrorCode())
+                .isEqualTo(LibraryErrorCode.STATE_CONFLICT);
+
+        UUID missingId = UUID.randomUUID();
+        when(fineRepository.findByIdForUpdate(missingId)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> fineService.payFine(missingId))
+                .isInstanceOf(LibraryException.class)
+                .extracting(ex -> ((LibraryException) ex).getErrorCode())
+                .isEqualTo(LibraryErrorCode.RESOURCE_NOT_FOUND);
     }
 }

@@ -23,6 +23,8 @@ notification:
     consumer-group: notification-service-group
     topics:
       fine-created: library.fine.created
+      loan-due-soon: library.loan.due-soon
+      loan-overdue: library.loan.overdue
 
 management:
   endpoints:

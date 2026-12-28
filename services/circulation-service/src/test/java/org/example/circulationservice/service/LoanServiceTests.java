@@ -11,12 +11,14 @@ import org.example.circulationservice.client.dto.ReservedCopyClientResponse;
 import org.example.circulationservice.dto.CreateLoanRequest;
 import org.example.circulationservice.dto.LoanCreationResult;
 import org.example.circulationservice.dto.LoanResponse;
+import org.example.circulationservice.dto.ReminderTriggerResponse;
 import org.example.circulationservice.dto.ReturnLoanRequest;
 import org.example.circulationservice.entity.IdempotencyKey;
 import org.example.circulationservice.entity.Loan;
 import org.example.circulationservice.entity.LoanStatus;
 import org.example.circulationservice.metrics.CirculationMetrics;
 import org.example.circulationservice.producer.LoanEventProducer;
+import org.example.circulationservice.producer.LoanReminderEvent;
 import org.example.circulationservice.producer.LoanReturnedEvent;
 import org.example.circulationservice.repository.LoanRepository;
 import org.example.circulationservice.service.impl.LoanServiceImpl;
@@ -38,12 +40,14 @@ import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.Collections;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -426,6 +430,59 @@ class LoanServiceTests {
                 .isEqualTo(LibraryErrorCode.UPSTREAM_UNAVAILABLE);
         verify(loanTxManager, never()).markLoanReturned(any(), any());
         verifyNoInteractions(loanEventProducer);
+    }
+
+    @Test
+    void triggerDueRemindersSplitsOverdueAndDueSoonContinuesOnFailureAndValidatesRange() {
+        Loan overdue = Loan.builder()
+                .id(UUID.randomUUID())
+                .memberId(MEMBER_ID)
+                .bookId(BOOK_ID)
+                .copyId(COPY_ID)
+                .borrowedAt(FIXED_NOW.minus(10, ChronoUnit.DAYS))
+                .dueDate(FIXED_NOW.minus(1, ChronoUnit.DAYS))
+                .status(LoanStatus.ACTIVE)
+                .build();
+        Loan failingOverdue = Loan.builder()
+                .id(UUID.randomUUID())
+                .memberId(MEMBER_ID)
+                .bookId(BOOK_ID)
+                .copyId(UUID.randomUUID())
+                .borrowedAt(FIXED_NOW.minus(12, ChronoUnit.DAYS))
+                .dueDate(FIXED_NOW.minus(2, ChronoUnit.DAYS))
+                .status(LoanStatus.ACTIVE)
+                .build();
+        Loan dueSoon = Loan.builder()
+                .id(UUID.randomUUID())
+                .memberId(MEMBER_ID)
+                .bookId(BOOK_ID)
+                .copyId(UUID.randomUUID())
+                .borrowedAt(FIXED_NOW.minus(5, ChronoUnit.DAYS))
+                .dueDate(FIXED_NOW.plus(1, ChronoUnit.DAYS))
+                .status(LoanStatus.ACTIVE)
+                .build();
+        when(loanTxManager.findActiveLoansDueBy(FIXED_NOW.plus(2, ChronoUnit.DAYS)))
+                .thenReturn(List.of(failingOverdue, overdue, dueSoon));
+        doThrow(new IllegalStateException("kafka down"))
+                .when(loanEventProducer).publishLoanOverdue(org.mockito.ArgumentMatchers.argThat(
+                        ev -> ev.loanId().equals(failingOverdue.getId())));
+
+        ReminderTriggerResponse response = loanService.triggerDueReminders(2);
+
+        assertThat(response.withinDays()).isEqualTo(2);
+        assertThat(response.overduePublished()).isEqualTo(1);
+        assertThat(response.dueSoonPublished()).isEqualTo(1);
+        assertThat(response.triggeredAt()).isEqualTo(FIXED_NOW);
+
+        ArgumentCaptor<LoanReminderEvent> dueSoonCaptor = ArgumentCaptor.forClass(LoanReminderEvent.class);
+        verify(loanEventProducer).publishLoanDueSoon(dueSoonCaptor.capture());
+        assertThat(dueSoonCaptor.getValue().eventType()).isEqualTo("LOAN_DUE_SOON");
+        assertThat(dueSoonCaptor.getValue().loanId()).isEqualTo(dueSoon.getId());
+
+        assertThatThrownBy(() -> loanService.triggerDueReminders(-1))
+                .isInstanceOf(LibraryException.class)
+                .extracting(ex -> ((LibraryException) ex).getErrorCode())
+                .isEqualTo(LibraryErrorCode.BAD_REQUEST);
     }
 
     private String sha256(String input) throws Exception {

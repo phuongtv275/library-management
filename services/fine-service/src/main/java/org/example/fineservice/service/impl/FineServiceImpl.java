@@ -3,6 +3,7 @@ package org.example.fineservice.service.impl;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.example.fineservice.consumer.LoanReturnedEventPayload;
+import org.example.fineservice.dto.FineResponse;
 import org.example.fineservice.entity.Fine;
 import org.example.fineservice.entity.FineStatus;
 import org.example.fineservice.entity.ProcessedEvent;
@@ -12,6 +13,8 @@ import org.example.fineservice.producer.FineEventProducer;
 import org.example.fineservice.repository.FineRepository;
 import org.example.fineservice.repository.ProcessedEventRepository;
 import org.example.fineservice.service.FineService;
+import org.example.observability.exception.LibraryErrorCode;
+import org.example.observability.exception.LibraryException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -22,6 +25,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -102,5 +106,36 @@ public class FineServiceImpl implements FineService {
         );
         fineEventProducer.publishFineCreated(createdEvent);
         return Optional.of(saved);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<FineResponse> getFinesByMember(UUID memberId) {
+        return fineRepository.findByMemberIdOrderByCreatedAtDesc(memberId).stream()
+                .map(FineResponse::from)
+                .toList();
+    }
+
+    @Override
+    @Transactional
+    public FineResponse payFine(UUID fineId) {
+        Fine fine = fineRepository.findByIdForUpdate(fineId)
+                .orElseThrow(() -> new LibraryException(
+                        LibraryErrorCode.RESOURCE_NOT_FOUND,
+                        "Fine " + fineId + " was not found."
+                ));
+        if (fine.getStatus() != FineStatus.UNPAID) {
+            throw new LibraryException(
+                    LibraryErrorCode.STATE_CONFLICT,
+                    "Fine " + fineId + " has already been paid."
+            );
+        }
+
+        fine.setStatus(FineStatus.PAID);
+        fine.setPaidAt(Instant.now(clock));
+        Fine saved = fineRepository.saveAndFlush(fine);
+        log.info("Paid fine id={} loanId={} memberId={} amount={} paidAt={}",
+                saved.getId(), saved.getLoanId(), saved.getMemberId(), saved.getAmount(), saved.getPaidAt());
+        return FineResponse.from(saved);
     }
 }

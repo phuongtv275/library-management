@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import org.slf4j.MDC;
 import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.MissingRequestHeaderException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 import java.net.URI;
@@ -89,6 +90,17 @@ class GlobalExceptionHandlerTest {
         assertThat(problem.getStatus()).isEqualTo(400);
         assertThat(problem.getType()).isEqualTo(URI.create("https://library.local/errors/bad-request"));
         assertThat(problem.getDetail()).isEqualTo("Required header 'Idempotency-Key' is missing");
+    }
+
+    @Test
+    void handlesMissingQueryParamAsBadRequest() {
+        MissingServletRequestParameterException ex = new MissingServletRequestParameterException("memberId", "UUID");
+
+        ProblemDetail problem = handler.handleMissingParam(ex);
+
+        assertThat(problem.getStatus()).isEqualTo(400);
+        assertThat(problem.getType()).isEqualTo(URI.create("https://library.local/errors/bad-request"));
+        assertThat(problem.getDetail()).isEqualTo("Required query parameter 'memberId' is missing");
     }
 
     @Test
