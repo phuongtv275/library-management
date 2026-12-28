@@ -52,4 +52,9 @@ public class BookController {
     public ResponseEntity<BookResponse> getBookById(@PathVariable UUID bookId) {
         return ResponseEntity.ok(bookService.getBookById(bookId));
     }
+
+    @GetMapping("/hello")
+    public ResopnseEntity<String> hello () {
+        return ResponseEntity.ok("Hello world!");
+    }
 }
