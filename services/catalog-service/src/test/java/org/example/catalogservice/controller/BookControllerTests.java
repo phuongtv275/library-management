@@ -18,6 +18,7 @@ import java.util.UUID;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -134,5 +135,12 @@ class BookControllerTests {
                 .andExpect(jsonPath("$.type").value("https://library.local/errors/validation-error"))
                 .andExpect(jsonPath("$.errors.isbn").exists())
                 .andExpect(jsonPath("$.errors.title").exists());
+    }
+
+    @Test
+    void returnsHelloWorld() throws Exception {
+        mockMvc.perform(get("/api/v1/books/hello"))
+                .andExpect(status().isOk())
+                .andExpect(content().string("Hello world!"));
     }
 }

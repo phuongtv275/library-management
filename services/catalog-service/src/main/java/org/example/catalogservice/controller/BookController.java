@@ -54,7 +54,7 @@ public class BookController {
     }
 
     @GetMapping("/hello")
-    public ResopnseEntity<String> hello () {
+    public ResponseEntity<String> hello() {
         return ResponseEntity.ok("Hello world!");
     }
 }
