@@ -1,0 +1,2571 @@
+{
+  "info": {
+    "_postman_id": "06b3971a-352b-4468-af0d-2b217d821b15",
+    "name": "05_Library_Management Full E2E Test Suite",
+    "description": "Bộ Postman Collection v2.1 tự sinh từ tests/scenerios/e2e-all-features.md.\nBao phủ đầy đủ 5 tính năng MVP (6 folders, 56 requests), chạy nối tiếp không xung đột state.\n\nTrước khi chạy: reset sạch dữ liệu DB (xem mục 2 trong tests/scenerios/e2e-all-features.md) và chọn Environment 'Library Management - Local'.\nLưu ý: Trước bước Renew Overdue Loan (05 / 07.) cần chạy 1 lệnh SQL backdate due_date trong mô tả request.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "01. Catalog & Inventory",
+      "description": "TC-01 đến TC-04: Tìm kiếm sách, tạo sách, thêm bản sao, chặn trùng & validation.",
+      "item": [
+        {
+          "name": "01. List Books (no q)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('PagedResponse structure', () => {",
+                  "  pm.expect(body).to.have.all.keys('content', 'page', 'size', 'totalElements', 'totalPages');",
+                  "  pm.expect(body.totalElements).to.be.at.least(2);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/books",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "books"
+              ],
+              "query": []
+            },
+            "description": "TC-01a: List Books (no q) (GET /books)."
+          },
+          "response": []
+        },
+        {
+          "name": "02. Search Books (q=Clean)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('Finds Clean Architecture', () => {",
+                  "  pm.expect(body.content.some(b => b.id === pm.environment.get('book1'))).to.be.true;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/books?q=Clean&page=0&size=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "books"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "Clean"
+                },
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "20"
+                }
+              ]
+            },
+            "description": "TC-01b: Search Books (q=Clean) (GET /books)."
+          },
+          "response": []
+        },
+        {
+          "name": "03. Get Book 1 Detail",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Matches book1 id', () => pm.expect(pm.response.json().id).to.eql(pm.environment.get('book1')));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/books/{{book1}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "books",
+                "{{book1}}"
+              ],
+              "query": []
+            },
+            "description": "TC-01c: Get Book 1 Detail (GET /books/{{book1}})."
+          },
+          "response": []
+        },
+        {
+          "name": "04. Book 1 Availability (1/1)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('1/1 available', () => {",
+                  "  pm.expect(body.totalCopies).to.eql(1);",
+                  "  pm.expect(body.availableCopies).to.eql(1);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/inventory/books/{{book1}}/availability",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "inventory",
+                "books",
+                "{{book1}}",
+                "availability"
+              ],
+              "query": []
+            },
+            "description": "TC-02a: Book 1 Availability (1/1) (GET /inventory/books/{{book1}}/availability)."
+          },
+          "response": []
+        },
+        {
+          "name": "05. Book 2 Availability (3/3)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('3/3 available', () => {",
+                  "  pm.expect(body.totalCopies).to.eql(3);",
+                  "  pm.expect(body.availableCopies).to.eql(3);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/inventory/books/{{book2}}/availability",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "inventory",
+                "books",
+                "{{book2}}",
+                "availability"
+              ],
+              "query": []
+            },
+            "description": "TC-02b: Book 2 Availability (3/3) (GET /inventory/books/{{book2}}/availability)."
+          },
+          "response": []
+        },
+        {
+          "name": "06. Create New Book (DDIA)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "const body = pm.response.json();",
+                  "pm.environment.set('newBookId', body.id);",
+                  "pm.test('Saved newBookId', () => pm.expect(body.id).to.be.a('string').and.not.empty);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/books",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "books"
+              ],
+              "query": []
+            },
+            "description": "TC-03a: Create New Book (DDIA) (POST /books).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"isbn\": \"978-1491973899\",\n  \"title\": \"Designing Data-Intensive Applications\",\n  \"author\": \"Martin Kleppmann\",\n  \"category\": \"Distributed Systems\",\n  \"publishedYear\": 2017\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "07. Create Duplicate ISBN (409)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 409', () => pm.response.to.have.status(409));",
+                  "pm.test('duplicate-resource', () => pm.expect(pm.response.json().type).to.eql('https://library.local/errors/duplicate-resource'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/books",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "books"
+              ],
+              "query": []
+            },
+            "description": "TC-03b: Create Duplicate ISBN (409) (POST /books).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"isbn\": \"978-1491973899\",\n  \"title\": \"Duplicate ISBN Book\",\n  \"author\": \"Martin Kleppmann\",\n  \"category\": \"Distributed Systems\",\n  \"publishedYear\": 2017\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "08. Add Copy DDIA-001",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/inventory/copies",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "inventory",
+                "copies"
+              ],
+              "query": []
+            },
+            "description": "TC-03c: Add Copy DDIA-001 (POST /inventory/copies).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"bookId\": \"{{newBookId}}\",\n  \"copyCode\": \"DDIA-001\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "09. Add Duplicate Copy DDIA-001 (409)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 409', () => pm.response.to.have.status(409));",
+                  "pm.test('duplicate-resource', () => pm.expect(pm.response.json().type).to.eql('https://library.local/errors/duplicate-resource'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/inventory/copies",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "inventory",
+                "copies"
+              ],
+              "query": []
+            },
+            "description": "TC-03d: Add Duplicate Copy DDIA-001 (409) (POST /inventory/copies).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"bookId\": \"{{newBookId}}\",\n  \"copyCode\": \"DDIA-001\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "10. New Book Availability (1/1)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('1/1 available', () => {",
+                  "  pm.expect(body.totalCopies).to.eql(1);",
+                  "  pm.expect(body.availableCopies).to.eql(1);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/inventory/books/{{newBookId}}/availability",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "inventory",
+                "books",
+                "{{newBookId}}",
+                "availability"
+              ],
+              "query": []
+            },
+            "description": "TC-03e: New Book Availability (1/1) (GET /inventory/books/{{newBookId}}/availability)."
+          },
+          "response": []
+        },
+        {
+          "name": "11. Get Unknown Book (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 404', () => pm.response.to.have.status(404));",
+                  "pm.test('resource-not-found', () => pm.expect(pm.response.json().type).to.eql('https://library.local/errors/resource-not-found'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/books/99999999-9999-9999-9999-999999999999",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "books",
+                "99999999-9999-9999-9999-999999999999"
+              ],
+              "query": []
+            },
+            "description": "TC-04a: Get Unknown Book (404) (GET /books/99999999-9999-9999-9999-999999999999)."
+          },
+          "response": []
+        },
+        {
+          "name": "12. Create Book Invalid Body (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 400', () => pm.response.to.have.status(400));",
+                  "const body = pm.response.json();",
+                  "pm.test('validation-error with errors map', () => {",
+                  "  pm.expect(body.type).to.eql('https://library.local/errors/validation-error');",
+                  "  pm.expect(body.errors).to.be.an('object');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/books",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "books"
+              ],
+              "query": []
+            },
+            "description": "TC-04b: Create Book Invalid Body (400) (POST /books).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"isbn\": \"\",\n  \"title\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "02. Member, Borrow & Locking",
+      "description": "TC-05 đến TC-11: Độc giả, đổi trạng thái thẻ, Idempotency-Key, hết bản sao, hạn mức & race condition.",
+      "item": [
+        {
+          "name": "01. Create Member MEM-003 (max 2)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "const body = pm.response.json();",
+                  "pm.environment.set('newMemberId', body.id);",
+                  "pm.test('Saved newMemberId', () => pm.expect(body.id).to.be.a('string').and.not.empty);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/members",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "members"
+              ],
+              "query": []
+            },
+            "description": "TC-05a: Create Member MEM-003 (max 2) (POST /members).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"memberCode\": \"MEM-003\",\n  \"fullName\": \"Lê Văn C\",\n  \"email\": \"levanc@library.local\",\n  \"maxActiveLoans\": 2\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "02. Create Duplicate Member (409)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 409', () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/members",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "members"
+              ],
+              "query": []
+            },
+            "description": "TC-05b: Create Duplicate Member (409) (POST /members).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"memberCode\": \"MEM-003\",\n  \"fullName\": \"Dup\",\n  \"email\": \"levanc@library.local\",\n  \"maxActiveLoans\": 2\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "03. Suspend MEM-003",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('SUSPENDED', () => pm.expect(pm.response.json().cardStatus).to.eql('SUSPENDED'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/members/{{newMemberId}}/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "members",
+                "{{newMemberId}}",
+                "status"
+              ],
+              "query": []
+            },
+            "description": "TC-05c: Suspend MEM-003 (PATCH /members/{{newMemberId}}/status).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"cardStatus\": \"SUSPENDED\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "04. Reactivate MEM-003",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('ACTIVE', () => pm.expect(pm.response.json().cardStatus).to.eql('ACTIVE'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/members/{{newMemberId}}/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "members",
+                "{{newMemberId}}",
+                "status"
+              ],
+              "query": []
+            },
+            "description": "TC-05d: Reactivate MEM-003 (PATCH /members/{{newMemberId}}/status).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"cardStatus\": \"ACTIVE\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "05. Borrow Missing Idempotency-Key (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/loans",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "loans"
+              ],
+              "query": []
+            },
+            "description": "TC-06a: Borrow Missing Idempotency-Key (400) (POST /loans).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"memberId\": \"{{memberActive}}\",\n  \"bookId\": \"{{book1}}\",\n  \"loanDays\": 7\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "06. Borrow Invalid loanDays=99 (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 400', () => pm.response.to.have.status(400));",
+                  "pm.test('validation-error', () => pm.expect(pm.response.json().type).to.eql('https://library.local/errors/validation-error'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "e2e-invalid-days",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/loans",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "loans"
+              ],
+              "query": []
+            },
+            "description": "TC-06b: Borrow Invalid loanDays=99 (400) (POST /loans).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"memberId\": \"{{memberActive}}\",\n  \"bookId\": \"{{book1}}\",\n  \"loanDays\": 99\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "07. Borrow Suspended Member (422)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('business-rule-violation', () => pm.expect(pm.response.json().type).to.eql('https://library.local/errors/business-rule-violation'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "e2e-suspended-01",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/loans",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "loans"
+              ],
+              "query": []
+            },
+            "description": "TC-06c: Borrow Suspended Member (422) (POST /loans).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"memberId\": \"{{memberSuspended}}\",\n  \"bookId\": \"{{book1}}\",\n  \"loanDays\": 7\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "08. Borrow Book 1 (201)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "pm.test('Echo X-Correlation-Id', () => pm.expect(pm.response.headers.get('X-Correlation-Id')).to.eql('trace-e2e-borrow-01'));",
+                  "const body = pm.response.json();",
+                  "pm.environment.set('loanB1Id', body.loanId);",
+                  "pm.test('Status ACTIVE', () => pm.expect(body.status).to.eql('ACTIVE'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "e2e-loan-b1-01",
+                "type": "text"
+              },
+              {
+                "key": "X-Correlation-Id",
+                "value": "trace-e2e-borrow-01",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/loans",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "loans"
+              ],
+              "query": []
+            },
+            "description": "TC-07a: Borrow Book 1 (201) (POST /loans).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"memberId\": \"{{memberActive}}\",\n  \"bookId\": \"{{book1}}\",\n  \"loanDays\": 7\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "09. Book 1 Availability After Borrow (0/1)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('0 available', () => pm.expect(pm.response.json().availableCopies).to.eql(0));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/inventory/books/{{book1}}/availability",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "inventory",
+                "books",
+                "{{book1}}",
+                "availability"
+              ],
+              "query": []
+            },
+            "description": "TC-07b: Book 1 Availability After Borrow (0/1) (GET /inventory/books/{{book1}}/availability)."
+          },
+          "response": []
+        },
+        {
+          "name": "10. Idempotency Replay Same Payload (201)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "pm.test('Same loanId replayed', () => pm.expect(pm.response.json().loanId).to.eql(pm.environment.get('loanB1Id')));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "e2e-loan-b1-01",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/loans",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "loans"
+              ],
+              "query": []
+            },
+            "description": "TC-08a: Idempotency Replay Same Payload (201) (POST /loans).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"memberId\": \"{{memberActive}}\",\n  \"bookId\": \"{{book1}}\",\n  \"loanDays\": 7\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "11. Idempotency Conflict Different Payload (409)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 409', () => pm.response.to.have.status(409));",
+                  "pm.test('idempotency-conflict', () => pm.expect(pm.response.json().type).to.eql('https://library.local/errors/idempotency-conflict'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "e2e-loan-b1-01",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/loans",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "loans"
+              ],
+              "query": []
+            },
+            "description": "TC-08b: Idempotency Conflict Different Payload (409) (POST /loans).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"memberId\": \"{{memberActive}}\",\n  \"bookId\": \"{{book1}}\",\n  \"loanDays\": 14\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "12. Borrow Book 1 Out Of Stock (409)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 409', () => pm.response.to.have.status(409));",
+                  "pm.test('out-of-stock', () => pm.expect(pm.response.json().type).to.eql('https://library.local/errors/out-of-stock'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "e2e-loan-b1-02",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/loans",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "loans"
+              ],
+              "query": []
+            },
+            "description": "TC-09: Borrow Book 1 Out Of Stock (409) (POST /loans).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"memberId\": \"{{memberActive}}\",\n  \"bookId\": \"{{book1}}\",\n  \"loanDays\": 7\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "13. MEM-003 Borrow Book 2 #1 (loanDays=14)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "e2e-m3-loan-1",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/loans",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "loans"
+              ],
+              "query": []
+            },
+            "description": "TC-10a: MEM-003 Borrow Book 2 #1 (loanDays=14) (POST /loans).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"memberId\": \"{{newMemberId}}\",\n  \"bookId\": \"{{book2}}\",\n  \"loanDays\": 14\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "14. MEM-003 Borrow Book 2 #2 (loanDays=14)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "e2e-m3-loan-2",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/loans",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "loans"
+              ],
+              "query": []
+            },
+            "description": "TC-10b: MEM-003 Borrow Book 2 #2 (loanDays=14) (POST /loans).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"memberId\": \"{{newMemberId}}\",\n  \"bookId\": \"{{book2}}\",\n  \"loanDays\": 14\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "15. MEM-003 Exceeds Max Active Loans (422)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('business-rule-violation', () => pm.expect(pm.response.json().type).to.eql('https://library.local/errors/business-rule-violation'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "e2e-m3-loan-3",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/loans",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "loans"
+              ],
+              "query": []
+            },
+            "description": "TC-10c: MEM-003 Exceeds Max Active Loans (422) (POST /loans).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"memberId\": \"{{newMemberId}}\",\n  \"bookId\": \"{{book2}}\",\n  \"loanDays\": 14\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "16. Borrow DDIA-001 Copy #1 (201)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "e2e-race-01",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/loans",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "loans"
+              ],
+              "query": []
+            },
+            "description": "Postman Collection Runner chạy tuần tự nên TC-10d nhận 201 và TC-10e nhận 409 out-of-stock. Để kiểm thử race condition song song thực sự, hãy dùng bash `&` + `wait` trong tests/scenerios/e2e-all-features.md.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"memberId\": \"{{memberActive}}\",\n  \"bookId\": \"{{newBookId}}\",\n  \"loanDays\": 14\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "17. Borrow DDIA-001 Copy #2 (409 out-of-stock)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 409', () => pm.response.to.have.status(409));",
+                  "pm.test('out-of-stock', () => pm.expect(pm.response.json().type).to.eql('https://library.local/errors/out-of-stock'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "e2e-race-02",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/loans",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "loans"
+              ],
+              "query": []
+            },
+            "description": "Xem ghi chú song song tại TC-10d.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"memberId\": \"{{memberActive}}\",\n  \"bookId\": \"{{newBookId}}\",\n  \"loanDays\": 14\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "18. Get Active Loans for MEM-001 (2 loans)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('Has 2 active loans', () => {",
+                  "  pm.expect(body).to.have.lengthOf(2);",
+                  "  pm.expect(body.every(l => l.status === 'ACTIVE')).to.be.true;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/loans?memberId={{memberActive}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "loans"
+              ],
+              "query": [
+                {
+                  "key": "memberId",
+                  "value": "{{memberActive}}"
+                }
+              ]
+            },
+            "description": "TC-11: Get Active Loans for MEM-001 (2 loans) (GET /loans)."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "03. Loan Renewal",
+      "description": "TC-12 đến TC-14: Gia hạn tối đa 2 lần (+7 ngày mỗi lần), chặn lần 3 & 404.",
+      "item": [
+        {
+          "name": "01. Renew Book 1 Loan #1",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Echo X-Correlation-Id', () => pm.expect(pm.response.headers.get('X-Correlation-Id')).to.eql('trace-e2e-renew-01'));",
+                  "pm.test('renewCount = 1', () => pm.expect(pm.response.json().renewCount).to.eql(1));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "X-Correlation-Id",
+                "value": "trace-e2e-renew-01",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/loans/{{loanB1Id}}/renew",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "loans",
+                "{{loanB1Id}}",
+                "renew"
+              ],
+              "query": []
+            },
+            "description": "TC-12: Renew Book 1 Loan #1 (PUT /loans/{{loanB1Id}}/renew)."
+          },
+          "response": []
+        },
+        {
+          "name": "02. Renew Book 1 Loan #2",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('renewCount = 2', () => pm.expect(body.renewCount).to.eql(2));",
+                  "pm.environment.set('loanB1DueDate', body.dueDate);",
+                  "const late = new Date(Date.parse(body.dueDate) + 3 * 86400000).toISOString();",
+                  "pm.environment.set('lateReturnAt', late);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/loans/{{loanB1Id}}/renew",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "loans",
+                "{{loanB1Id}}",
+                "renew"
+              ],
+              "query": []
+            },
+            "description": "TC-13: Renew Book 1 Loan #2 (PUT /loans/{{loanB1Id}}/renew)."
+          },
+          "response": []
+        },
+        {
+          "name": "03. Renew Book 1 Loan #3 (422)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('business-rule-violation', () => pm.expect(pm.response.json().type).to.eql('https://library.local/errors/business-rule-violation'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/loans/{{loanB1Id}}/renew",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "loans",
+                "{{loanB1Id}}",
+                "renew"
+              ],
+              "query": []
+            },
+            "description": "TC-14a: Renew Book 1 Loan #3 (422) (PUT /loans/{{loanB1Id}}/renew)."
+          },
+          "response": []
+        },
+        {
+          "name": "04. Renew Unknown Loan (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 404', () => pm.response.to.have.status(404));",
+                  "pm.test('resource-not-found', () => pm.expect(pm.response.json().type).to.eql('https://library.local/errors/resource-not-found'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/loans/99999999-9999-9999-9999-999999999999/renew",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "loans",
+                "99999999-9999-9999-9999-999999999999",
+                "renew"
+              ],
+              "query": []
+            },
+            "description": "TC-14b: Renew Unknown Loan (404) (PUT /loans/99999999-9999-9999-9999-999999999999/renew)."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "04. Return, Fine & Notification (Kafka)",
+      "description": "TC-15 đến TC-18: Trả sách quá hạn 3 ngày, xác minh Kafka fine & notification, chặn trả trùng & trả đúng hạn.",
+      "item": [
+        {
+          "name": "01. Return Book 1 Late by 3 Days",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Echo X-Correlation-Id', () => pm.expect(pm.response.headers.get('X-Correlation-Id')).to.eql('trace-e2e-return-late-01'));",
+                  "pm.test('Status RETURNED', () => pm.expect(pm.response.json().status).to.eql('RETURNED'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Correlation-Id",
+                "value": "trace-e2e-return-late-01",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/loans/{{loanB1Id}}/return",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "loans",
+                "{{loanB1Id}}",
+                "return"
+              ],
+              "query": []
+            },
+            "description": "TC-15a: Return Book 1 Late by 3 Days (POST /loans/{{loanB1Id}}/return).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"simulatedReturnedAt\": \"{{lateReturnAt}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "02. Book 1 Availability Restored (1/1)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('1 available', () => pm.expect(pm.response.json().availableCopies).to.eql(1));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/inventory/books/{{book1}}/availability",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "inventory",
+                "books",
+                "{{book1}}",
+                "availability"
+              ],
+              "query": []
+            },
+            "description": "TC-15b: Book 1 Availability Restored (1/1) (GET /inventory/books/{{book1}}/availability)."
+          },
+          "response": []
+        },
+        {
+          "name": "03. Verify Fine Created via Kafka",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Chờ Kafka consumer xử lý bất đồng bộ (2 giây)",
+                  "setTimeout(function () {}, 2000);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('1 unpaid fine of 15000 VND (3 days)', () => {",
+                  "  pm.expect(body).to.have.lengthOf(1);",
+                  "  pm.expect(body[0].overdueDays).to.eql(3);",
+                  "  pm.expect(Number(body[0].amount)).to.eql(15000);",
+                  "  pm.expect(body[0].status).to.eql('UNPAID');",
+                  "  pm.expect(body[0].paidAt).to.be.null;",
+                  "});",
+                  "pm.environment.set('fineId', body[0].id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/fines?memberId={{memberActive}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "fines"
+              ],
+              "query": [
+                {
+                  "key": "memberId",
+                  "value": "{{memberActive}}"
+                }
+              ]
+            },
+            "description": "TC-16a: Verify Fine Created via Kafka (GET /fines)."
+          },
+          "response": []
+        },
+        {
+          "name": "04. Verify FINE_CREATED Notification & Correlation ID",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "const fineId = pm.environment.get('fineId');",
+                  "const match = body.find(n => n.type === 'FINE_CREATED' && n.referenceId === fineId);",
+                  "pm.test('FINE_CREATED notification matches correlationId', () => {",
+                  "  pm.expect(match).to.be.an('object');",
+                  "  pm.expect(match.status).to.eql('SENT');",
+                  "  pm.expect(match.correlationId).to.eql('trace-e2e-return-late-01');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/notifications?memberId={{memberActive}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "notifications"
+              ],
+              "query": [
+                {
+                  "key": "memberId",
+                  "value": "{{memberActive}}"
+                }
+              ]
+            },
+            "description": "Kiểm tra thêm processed_events trên PostgreSQL:\n- docker exec postgres psql -U fine_user -d fine_db -c \"SELECT count(*) FROM processed_events;\"\n- docker exec postgres psql -U notification_user -d notification_db -c \"SELECT count(*) FROM processed_events;\""
+          },
+          "response": []
+        },
+        {
+          "name": "05. Duplicate Return (409)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 409', () => pm.response.to.have.status(409));",
+                  "pm.test('state-conflict', () => pm.expect(pm.response.json().type).to.eql('https://library.local/errors/state-conflict'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/loans/{{loanB1Id}}/return",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "loans",
+                "{{loanB1Id}}",
+                "return"
+              ],
+              "query": []
+            },
+            "description": "TC-17a: Duplicate Return (409) (POST /loans/{{loanB1Id}}/return)."
+          },
+          "response": []
+        },
+        {
+          "name": "06. Renew Returned Loan (422)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('business-rule-violation', () => pm.expect(pm.response.json().type).to.eql('https://library.local/errors/business-rule-violation'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/loans/{{loanB1Id}}/renew",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "loans",
+                "{{loanB1Id}}",
+                "renew"
+              ],
+              "query": []
+            },
+            "description": "TC-17b: Renew Returned Loan (422) (PUT /loans/{{loanB1Id}}/renew)."
+          },
+          "response": []
+        },
+        {
+          "name": "07. Borrow Book 2 (EJ-003) On-Time Flow",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "pm.environment.set('ontimeLoanId', pm.response.json().loanId);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "e2e-ontime-01",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/loans",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "loans"
+              ],
+              "query": []
+            },
+            "description": "TC-18a: Borrow Book 2 (EJ-003) On-Time Flow (POST /loans).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"memberId\": \"{{memberActive}}\",\n  \"bookId\": \"{{book2}}\",\n  \"loanDays\": 7\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "08. Return Book 2 On Time",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('RETURNED', () => pm.expect(pm.response.json().status).to.eql('RETURNED'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/loans/{{ontimeLoanId}}/return",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "loans",
+                "{{ontimeLoanId}}",
+                "return"
+              ],
+              "query": []
+            },
+            "description": "TC-18b: Return Book 2 On Time (POST /loans/{{ontimeLoanId}}/return)."
+          },
+          "response": []
+        },
+        {
+          "name": "09. Verify No Extra Fine Created",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Chờ Kafka consumer xử lý bất đồng bộ (2 giây)",
+                  "setTimeout(function () {}, 2000);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Still exactly 1 fine', () => pm.expect(pm.response.json()).to.have.lengthOf(1));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/fines?memberId={{memberActive}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "fines"
+              ],
+              "query": [
+                {
+                  "key": "memberId",
+                  "value": "{{memberActive}}"
+                }
+              ]
+            },
+            "description": "TC-18c: Verify No Extra Fine Created (GET /fines)."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "05. Fine Payment & Due Reminders",
+      "description": "TC-19 đến TC-23: Thanh toán phạt mô phỏng, kích hoạt nhắc hạn due-soon & overdue qua Kafka, và kiểm tra validation 400. Lưu ý bước TC-22 yêu cầu chạy 1 lệnh SQL backdate trước khi gửi.",
+      "item": [
+        {
+          "name": "01. Pay Fine (200 PAID)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Echo X-Correlation-Id', () => pm.expect(pm.response.headers.get('X-Correlation-Id')).to.eql('trace-e2e-pay-01'));",
+                  "const body = pm.response.json();",
+                  "pm.test('PAID with paidAt', () => {",
+                  "  pm.expect(body.status).to.eql('PAID');",
+                  "  pm.expect(body.paidAt).to.be.a('string').and.not.empty;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Correlation-Id",
+                "value": "trace-e2e-pay-01",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/fines/{{fineId}}/pay",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "fines",
+                "{{fineId}}",
+                "pay"
+              ],
+              "query": []
+            },
+            "description": "TC-19: Pay Fine (200 PAID) (POST /fines/{{fineId}}/pay)."
+          },
+          "response": []
+        },
+        {
+          "name": "02. Pay Same Fine Again (409)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 409', () => pm.response.to.have.status(409));",
+                  "pm.test('state-conflict', () => pm.expect(pm.response.json().type).to.eql('https://library.local/errors/state-conflict'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/fines/{{fineId}}/pay",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "fines",
+                "{{fineId}}",
+                "pay"
+              ],
+              "query": []
+            },
+            "description": "TC-20a: Pay Same Fine Again (409) (POST /fines/{{fineId}}/pay)."
+          },
+          "response": []
+        },
+        {
+          "name": "03. Pay Unknown Fine (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 404', () => pm.response.to.have.status(404));",
+                  "pm.test('resource-not-found', () => pm.expect(pm.response.json().type).to.eql('https://library.local/errors/resource-not-found'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/fines/99999999-9999-9999-9999-999999999999/pay",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "fines",
+                "99999999-9999-9999-9999-999999999999",
+                "pay"
+              ],
+              "query": []
+            },
+            "description": "TC-20b: Pay Unknown Fine (404) (POST /fines/99999999-9999-9999-9999-999999999999/pay)."
+          },
+          "response": []
+        },
+        {
+          "name": "04. Borrow Book 2 (EJ-003) For Reminder",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "pm.environment.set('reminderLoanId', pm.response.json().loanId);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "e2e-reminder-01",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/loans",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "loans"
+              ],
+              "query": []
+            },
+            "description": "TC-21a: Borrow Book 2 (EJ-003) For Reminder (POST /loans).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"memberId\": \"{{memberActive}}\",\n  \"bookId\": \"{{book2}}\",\n  \"loanDays\": 7\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "05. Trigger Due Reminders (withinDays=14)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 202', () => pm.response.to.have.status(202));",
+                  "const body = pm.response.json();",
+                  "pm.test('4 due-soon, 0 overdue', () => {",
+                  "  pm.expect(body.dueSoonPublished).to.eql(4);",
+                  "  pm.expect(body.overduePublished).to.eql(0);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Correlation-Id",
+                "value": "trace-e2e-due-soon",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/loans/trigger-due-reminders?withinDays=14",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "loans",
+                "trigger-due-reminders"
+              ],
+              "query": [
+                {
+                  "key": "withinDays",
+                  "value": "14"
+                }
+              ]
+            },
+            "description": "TC-21b: Trigger Due Reminders (withinDays=14) (POST /loans/trigger-due-reminders)."
+          },
+          "response": []
+        },
+        {
+          "name": "06. Verify LOAN_DUE_SOON Notification",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Chờ Kafka consumer xử lý bất đồng bộ (2 giây)",
+                  "setTimeout(function () {}, 2000);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "const refId = pm.environment.get('reminderLoanId');",
+                  "const match = body.find(n => n.type === 'LOAN_DUE_SOON' && n.correlationId === 'trace-e2e-due-soon' && n.referenceId === refId);",
+                  "pm.test('LOAN_DUE_SOON recorded', () => {",
+                  "  pm.expect(match).to.be.an('object');",
+                  "  pm.expect(match.status).to.eql('SENT');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/notifications?memberId={{memberActive}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "notifications"
+              ],
+              "query": [
+                {
+                  "key": "memberId",
+                  "value": "{{memberActive}}"
+                }
+              ]
+            },
+            "description": "TC-21c: Verify LOAN_DUE_SOON Notification (GET /notifications)."
+          },
+          "response": []
+        },
+        {
+          "name": "07. Renew Overdue Loan (422) [RUN SQL BACKDATE FIRST]",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('business-rule-violation', () => pm.expect(pm.response.json().type).to.eql('https://library.local/errors/business-rule-violation'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/loans/{{reminderLoanId}}/renew",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "loans",
+                "{{reminderLoanId}}",
+                "renew"
+              ],
+              "query": []
+            },
+            "description": "⚠️ Trước khi chạy TC-22a/b/c, chạy lệnh SQL này trong terminal để giả lập quá hạn 2 ngày:\n\ndocker exec postgres psql -U circulation_user -d circulation_db -c \"UPDATE loans SET due_date = NOW() - INTERVAL '2 days' WHERE id = '<reminderLoanId>';\""
+          },
+          "response": []
+        },
+        {
+          "name": "08. Trigger Overdue Reminders (default withinDays=2)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 202', () => pm.response.to.have.status(202));",
+                  "const body = pm.response.json();",
+                  "pm.test('1 overdue, 0 due-soon', () => {",
+                  "  pm.expect(body.overduePublished).to.eql(1);",
+                  "  pm.expect(body.dueSoonPublished).to.eql(0);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Correlation-Id",
+                "value": "trace-e2e-overdue",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/loans/trigger-due-reminders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "loans",
+                "trigger-due-reminders"
+              ],
+              "query": []
+            },
+            "description": "Chạy sau khi đã backdate due_date của {{reminderLoanId}} ở TC-22a."
+          },
+          "response": []
+        },
+        {
+          "name": "09. Verify LOAN_OVERDUE Notification",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Chờ Kafka consumer xử lý bất đồng bộ (2 giây)",
+                  "setTimeout(function () {}, 2000);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "const refId = pm.environment.get('reminderLoanId');",
+                  "const match = body.find(n => n.type === 'LOAN_OVERDUE' && n.correlationId === 'trace-e2e-overdue' && n.referenceId === refId);",
+                  "pm.test('LOAN_OVERDUE recorded', () => {",
+                  "  pm.expect(match).to.be.an('object');",
+                  "  pm.expect(match.status).to.eql('SENT');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/notifications?memberId={{memberActive}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "notifications"
+              ],
+              "query": [
+                {
+                  "key": "memberId",
+                  "value": "{{memberActive}}"
+                }
+              ]
+            },
+            "description": "TC-22c: Verify LOAN_OVERDUE Notification (GET /notifications)."
+          },
+          "response": []
+        },
+        {
+          "name": "10. Trigger Reminders Invalid withinDays=-1 (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 400', () => pm.response.to.have.status(400));",
+                  "pm.test('bad-request', () => pm.expect(pm.response.json().type).to.eql('https://library.local/errors/bad-request'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/loans/trigger-due-reminders?withinDays=-1",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "loans",
+                "trigger-due-reminders"
+              ],
+              "query": [
+                {
+                  "key": "withinDays",
+                  "value": "-1"
+                }
+              ]
+            },
+            "description": "TC-23a: Trigger Reminders Invalid withinDays=-1 (400) (POST /loans/trigger-due-reminders)."
+          },
+          "response": []
+        },
+        {
+          "name": "11. Get Fines Missing memberId (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 400', () => pm.response.to.have.status(400));",
+                  "pm.test('bad-request', () => pm.expect(pm.response.json().type).to.eql('https://library.local/errors/bad-request'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/fines",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "fines"
+              ],
+              "query": []
+            },
+            "description": "TC-23b: Get Fines Missing memberId (400) (GET /fines)."
+          },
+          "response": []
+        },
+        {
+          "name": "12. Get Notifications Missing memberId (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 400', () => pm.response.to.have.status(400));",
+                  "pm.test('bad-request', () => pm.expect(pm.response.json().type).to.eql('https://library.local/errors/bad-request'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/notifications",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "notifications"
+              ],
+              "query": []
+            },
+            "description": "TC-23c: Get Notifications Missing memberId (400) (GET /notifications)."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "06. Observability & Health Checks",
+      "description": "TC-24: Kiểm tra Gateway readiness. Các Prometheus counter nội bộ & Kibana/Grafana kiểm tra bằng:\n- docker exec circulation-service curl -fsS http://localhost:8083/actuator/prometheus | grep library_loans_created_total\n- docker exec circulation-service curl -fsS http://localhost:8083/actuator/prometheus | grep library_loans_returned_total\n- docker exec inventory-service curl -fsS http://localhost:8084/actuator/prometheus | grep library_inventory_reserve_conflicts_total\n- docker exec fine-service curl -fsS http://localhost:8085/actuator/prometheus | grep library_fines_calculated_total\n- Grafana: http://localhost:3000 (dashboard Library Overview)\n- Kibana: http://localhost:5601 (lọc correlationId : \"trace-e2e-return-late-01\")",
+      "item": [
+        {
+          "name": "01. Gateway Readiness Check",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('UP', () => pm.expect(pm.response.json().status).to.eql('UP'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/actuator/health/readiness",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "actuator",
+                "health",
+                "readiness"
+              ],
+              "query": []
+            },
+            "description": "TC-24: Gateway Readiness Check (GET /actuator/health/readiness)."
+          },
+          "response": []
+        }
+      ]
+    }
+  ],
+  "variable": []
+}

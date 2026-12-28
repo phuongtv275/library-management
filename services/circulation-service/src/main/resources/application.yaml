@@ -29,6 +29,8 @@ circulation:
   kafka:
     topics:
       loan-returned: library.loan.returned
+      loan-due-soon: library.loan.due-soon
+      loan-overdue: library.loan.overdue
 
 clients:
   member-service:

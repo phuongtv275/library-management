@@ -32,6 +32,9 @@ public class KafkaConsumerConfig {
     @Value("${fine.kafka.consumer-group:fine-service-group}")
     private String groupId;
 
+    @Value("${spring.kafka.listener.auto-startup:true}")
+    private boolean autoStartup;
+
     TopicPartition resolveDltPartition(String sourceTopic) {
         return new TopicPartition(sourceTopic + ".dlt", -1);
     }
@@ -56,6 +59,7 @@ public class KafkaConsumerConfig {
         ConcurrentKafkaListenerContainerFactory<String, String> factory =
                 new ConcurrentKafkaListenerContainerFactory<>();
         factory.setConsumerFactory(consumerFactory);
+        factory.setAutoStartup(autoStartup);
         factory.getContainerProperties().setAckMode(ContainerProperties.AckMode.MANUAL);
 
         DeadLetterPublishingRecoverer recoverer = new DeadLetterPublishingRecoverer(

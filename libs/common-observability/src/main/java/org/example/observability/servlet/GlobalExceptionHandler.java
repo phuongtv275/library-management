@@ -13,6 +13,7 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingRequestHeaderException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
@@ -63,6 +64,16 @@ public class GlobalExceptionHandler {
                 LibraryErrorCode.BAD_REQUEST.typeUri(),
                 LibraryErrorCode.BAD_REQUEST.getTitle(),
                 "Required header '" + ex.getHeaderName() + "' is missing"
+        );
+    }
+
+    @ExceptionHandler(MissingServletRequestParameterException.class)
+    public ProblemDetail handleMissingParam(MissingServletRequestParameterException ex) {
+        return createProblemDetail(
+                LibraryErrorCode.BAD_REQUEST.getStatusCode(),
+                LibraryErrorCode.BAD_REQUEST.typeUri(),
+                LibraryErrorCode.BAD_REQUEST.getTitle(),
+                "Required query parameter '" + ex.getParameterName() + "' is missing"
         );
     }
 

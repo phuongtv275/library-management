@@ -3,6 +3,8 @@ package org.example.notificationservice.service.impl;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.example.notificationservice.consumer.FineCreatedEventPayload;
+import org.example.notificationservice.consumer.LoanReminderEventPayload;
+import org.example.notificationservice.dto.NotificationResponse;
 import org.example.notificationservice.entity.Notification;
 import org.example.notificationservice.entity.NotificationStatus;
 import org.example.notificationservice.entity.NotificationType;
@@ -15,6 +17,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -60,5 +63,55 @@ public class NotificationServiceImpl implements NotificationService {
         log.info("Recorded FINE_CREATED notification id={} memberId={} fineId={} correlationId={}",
                 saved.getId(), saved.getMemberId(), saved.getReferenceId(), saved.getCorrelationId());
         return Optional.of(saved);
+    }
+
+    @Override
+    @Transactional
+    public Optional<Notification> recordLoanReminderNotification(
+            LoanReminderEventPayload event,
+            NotificationType type,
+            String correlationId
+    ) {
+        if (processedEventRepository.existsById(event.eventId())) {
+            log.info("Skipping duplicate {} eventId={} loanId={}", type, event.eventId(), event.loanId());
+            return Optional.empty();
+        }
+
+        Instant now = Instant.now(clock);
+        processedEventRepository.saveAndFlush(ProcessedEvent.builder()
+                .eventId(event.eventId())
+                .processedAt(now)
+                .build());
+
+        String message = switch (type) {
+            case LOAN_DUE_SOON -> "Reminder: loan " + event.loanId() + " is due soon on " + event.dueDate() + ".";
+            case LOAN_OVERDUE -> "Alert: loan " + event.loanId()
+                    + " is overdue (was due on " + event.dueDate() + "). Please return it as soon as possible.";
+            default -> throw new IllegalArgumentException("Unsupported reminder notification type: " + type);
+        };
+
+        Notification notification = Notification.builder()
+                .id(UUID.randomUUID())
+                .memberId(event.memberId())
+                .type(type)
+                .referenceId(event.loanId())
+                .message(message)
+                .status(NotificationStatus.SENT)
+                .correlationId(correlationId)
+                .createdAt(now)
+                .build();
+
+        Notification saved = notificationRepository.saveAndFlush(notification);
+        log.info("Recorded {} notification id={} memberId={} loanId={} correlationId={}",
+                type, saved.getId(), saved.getMemberId(), saved.getReferenceId(), saved.getCorrelationId());
+        return Optional.of(saved);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<NotificationResponse> getNotificationsByMember(UUID memberId) {
+        return notificationRepository.findByMemberIdOrderByCreatedAtDesc(memberId).stream()
+                .map(NotificationResponse::from)
+                .toList();
     }
 }

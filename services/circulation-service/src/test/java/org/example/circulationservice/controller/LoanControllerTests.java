@@ -8,6 +8,7 @@ import org.example.circulationservice.client.dto.ReservedCopyClientResponse;
 import org.example.circulationservice.entity.Loan;
 import org.example.circulationservice.entity.LoanStatus;
 import org.example.circulationservice.producer.LoanEventProducer;
+import org.example.circulationservice.producer.LoanReminderEvent;
 import org.example.circulationservice.repository.IdempotencyKeyRepository;
 import org.example.circulationservice.repository.LoanRepository;
 import org.example.observability.CorrelationIdConstants;
@@ -29,6 +30,9 @@ import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -276,5 +280,77 @@ class LoanControllerTests {
         mockMvc.perform(post("/api/v1/loans/{loanId}/return", UUID.randomUUID()))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.type").value("https://library.local/errors/resource-not-found"));
+    }
+
+    @Test
+    void triggersDueSoonAndOverdueRemindersAndValidatesWithinDays() throws Exception {
+        Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+        loanRepository.saveAndFlush(Loan.builder()
+                .id(UUID.randomUUID())
+                .memberId(ACTIVE_MEMBER)
+                .bookId(BOOK_ID)
+                .copyId(UUID.randomUUID())
+                .borrowedAt(now.minus(10, ChronoUnit.DAYS))
+                .dueDate(now.minus(1, ChronoUnit.DAYS))
+                .status(LoanStatus.ACTIVE)
+                .build());
+        loanRepository.saveAndFlush(Loan.builder()
+                .id(UUID.randomUUID())
+                .memberId(ACTIVE_MEMBER)
+                .bookId(BOOK_ID)
+                .copyId(UUID.randomUUID())
+                .borrowedAt(now.minus(5, ChronoUnit.DAYS))
+                .dueDate(now.plus(1, ChronoUnit.DAYS))
+                .status(LoanStatus.ACTIVE)
+                .build());
+        loanRepository.saveAndFlush(Loan.builder()
+                .id(UUID.randomUUID())
+                .memberId(ACTIVE_MEMBER)
+                .bookId(BOOK_ID)
+                .copyId(UUID.randomUUID())
+                .borrowedAt(now.minus(1, ChronoUnit.DAYS))
+                .dueDate(now.plus(10, ChronoUnit.DAYS))
+                .status(LoanStatus.ACTIVE)
+                .build());
+        loanRepository.saveAndFlush(Loan.builder()
+                .id(UUID.randomUUID())
+                .memberId(ACTIVE_MEMBER)
+                .bookId(BOOK_ID)
+                .copyId(UUID.randomUUID())
+                .borrowedAt(now.minus(10, ChronoUnit.DAYS))
+                .dueDate(now.minus(2, ChronoUnit.DAYS))
+                .returnedAt(now.minus(1, ChronoUnit.DAYS))
+                .status(LoanStatus.RETURNED)
+                .build());
+
+        // Default withinDays=2 -> 1 overdue + 1 due soon
+        mockMvc.perform(post("/api/v1/loans/trigger-due-reminders")
+                        .header(CorrelationIdConstants.CORRELATION_ID_HEADER, "rem-corr-1"))
+                .andExpect(status().isAccepted())
+                .andExpect(header().string(CorrelationIdConstants.CORRELATION_ID_HEADER, "rem-corr-1"))
+                .andExpect(jsonPath("$.withinDays").value(2))
+                .andExpect(jsonPath("$.overduePublished").value(1))
+                .andExpect(jsonPath("$.dueSoonPublished").value(1))
+                .andExpect(jsonPath("$.triggeredAt").isNotEmpty());
+        verify(loanEventProducer, times(1)).publishLoanOverdue(any(LoanReminderEvent.class));
+        verify(loanEventProducer, times(1)).publishLoanDueSoon(any(LoanReminderEvent.class));
+
+        clearInvocations(loanEventProducer);
+
+        // Explicit withinDays=14 -> 1 overdue + 2 due soon
+        mockMvc.perform(post("/api/v1/loans/trigger-due-reminders")
+                        .param("withinDays", "14"))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.withinDays").value(14))
+                .andExpect(jsonPath("$.overduePublished").value(1))
+                .andExpect(jsonPath("$.dueSoonPublished").value(2));
+        verify(loanEventProducer, times(1)).publishLoanOverdue(any(LoanReminderEvent.class));
+        verify(loanEventProducer, times(2)).publishLoanDueSoon(any(LoanReminderEvent.class));
+
+        // Negative withinDays -> 400
+        mockMvc.perform(post("/api/v1/loans/trigger-due-reminders")
+                        .param("withinDays", "-1"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.type").value("https://library.local/errors/bad-request"));
     }
 }

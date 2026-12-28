@@ -1,8 +1,11 @@
 package org.example.notificationservice.config;
 
+import lombok.extern.slf4j.Slf4j;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.common.TopicPartition;
+import org.apache.kafka.common.header.Header;
 import org.apache.kafka.common.serialization.StringDeserializer;
+import org.example.observability.CorrelationIdConstants;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -11,14 +14,17 @@ import org.springframework.kafka.config.ConcurrentKafkaListenerContainerFactory;
 import org.springframework.kafka.core.ConsumerFactory;
 import org.springframework.kafka.core.DefaultKafkaConsumerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.kafka.listener.ConsumerRecordRecoverer;
 import org.springframework.kafka.listener.ContainerProperties;
 import org.springframework.kafka.listener.DeadLetterPublishingRecoverer;
 import org.springframework.kafka.listener.DefaultErrorHandler;
 import org.springframework.util.backoff.FixedBackOff;
 
+import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
 
+@Slf4j
 @EnableKafka
 @Configuration
 public class KafkaConsumerConfig {
@@ -32,8 +38,22 @@ public class KafkaConsumerConfig {
     @Value("${notification.kafka.consumer-group:notification-service-group}")
     private String groupId;
 
+    @Value("${spring.kafka.listener.auto-startup:true}")
+    private boolean autoStartup;
+
     TopicPartition resolveDltPartition(String sourceTopic) {
         return new TopicPartition(sourceTopic + ".dlt", -1);
+    }
+
+    ConsumerRecordRecoverer createReminderLogAndSkipRecoverer() {
+        return (record, ex) -> {
+            Header corrHeader = record.headers().lastHeader(CorrelationIdConstants.CORRELATION_ID_HEADER);
+            String correlationId = (corrHeader != null && corrHeader.value() != null)
+                    ? new String(corrHeader.value(), StandardCharsets.UTF_8)
+                    : "n/a";
+            log.error("Skipping reminder record after retries exhausted topic={} partition={} offset={} correlationId={}",
+                    record.topic(), record.partition(), record.offset(), correlationId, ex);
+        };
     }
 
     @Bean
@@ -56,6 +76,7 @@ public class KafkaConsumerConfig {
         ConcurrentKafkaListenerContainerFactory<String, String> factory =
                 new ConcurrentKafkaListenerContainerFactory<>();
         factory.setConsumerFactory(consumerFactory);
+        factory.setAutoStartup(autoStartup);
         factory.getContainerProperties().setAckMode(ContainerProperties.AckMode.MANUAL);
 
         DeadLetterPublishingRecoverer recoverer = new DeadLetterPublishingRecoverer(
@@ -63,6 +84,24 @@ public class KafkaConsumerConfig {
                 (record, ex) -> resolveDltPartition(record.topic())
         );
         DefaultErrorHandler errorHandler = new DefaultErrorHandler(recoverer, new FixedBackOff(RETRY_INTERVAL_MS, MAX_RETRIES));
+        factory.setCommonErrorHandler(errorHandler);
+        return factory;
+    }
+
+    @Bean
+    public ConcurrentKafkaListenerContainerFactory<String, String> reminderKafkaListenerContainerFactory(
+            ConsumerFactory<String, String> consumerFactory
+    ) {
+        ConcurrentKafkaListenerContainerFactory<String, String> factory =
+                new ConcurrentKafkaListenerContainerFactory<>();
+        factory.setConsumerFactory(consumerFactory);
+        factory.setAutoStartup(autoStartup);
+        factory.getContainerProperties().setAckMode(ContainerProperties.AckMode.MANUAL);
+
+        DefaultErrorHandler errorHandler = new DefaultErrorHandler(
+                createReminderLogAndSkipRecoverer(),
+                new FixedBackOff(RETRY_INTERVAL_MS, MAX_RETRIES)
+        );
         factory.setCommonErrorHandler(errorHandler);
         return factory;
     }

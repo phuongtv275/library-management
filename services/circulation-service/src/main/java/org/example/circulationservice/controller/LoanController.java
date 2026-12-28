@@ -5,6 +5,7 @@ import lombok.RequiredArgsConstructor;
 import org.example.circulationservice.dto.CreateLoanRequest;
 import org.example.circulationservice.dto.LoanCreationResult;
 import org.example.circulationservice.dto.LoanResponse;
+import org.example.circulationservice.dto.ReminderTriggerResponse;
 import org.example.circulationservice.dto.ReturnLoanRequest;
 import org.example.circulationservice.service.LoanService;
 import org.springframework.http.MediaType;
@@ -54,6 +55,13 @@ public class LoanController {
             @RequestBody(required = false) ReturnLoanRequest request
     ) {
         return ResponseEntity.ok(loanService.returnLoan(loanId, request));
+    }
+
+    @PostMapping("/trigger-due-reminders")
+    public ResponseEntity<ReminderTriggerResponse> triggerDueReminders(
+            @RequestParam(defaultValue = "2") int withinDays
+    ) {
+        return ResponseEntity.accepted().body(loanService.triggerDueReminders(withinDays));
     }
 
     @GetMapping

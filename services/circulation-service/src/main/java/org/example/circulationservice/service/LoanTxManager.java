@@ -13,6 +13,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -68,5 +69,10 @@ public class LoanTxManager {
         loan.setStatus(LoanStatus.RETURNED);
         loan.setReturnedAt(returnedAt);
         return loanRepository.saveAndFlush(loan);
+    }
+
+    @Transactional(readOnly = true, propagation = Propagation.REQUIRES_NEW)
+    public List<Loan> findActiveLoansDueBy(Instant dueDateCutoff) {
+        return loanRepository.findByStatusAndDueDateLessThanEqualOrderByDueDateAsc(LoanStatus.ACTIVE, dueDateCutoff);
     }
 }
